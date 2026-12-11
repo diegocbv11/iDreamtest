@@ -8,6 +8,9 @@ enum Device {
     static let adaptiveGuestRAMMB = 7644
     static let physicalMemoryGB = 7
     static let name = "test host"
+    static let marketingName = "Test phone"
+    static let chipName: String? = nil
+    static func snappedModelIdentifier(forOS osName: String?) -> String { "iPhone19,4" }
     static let isPad = true
     static let fittingScreen = (width: 1920, height: 1080)
     static let retinaScreen = (width: 2560, height: 1440)
