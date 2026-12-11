@@ -21,7 +21,7 @@ struct SettingsView: View {
     @AppStorage(VolumeClicks.swapKey) private var swapButtons = false
     @AppStorage(PhysicalMouseButtons.swapKey) private var swapMouseButtons = false
     @AppStorage(TrackpadTouchMode.storageKey) private var sillTouchMode = TrackpadTouchMode.trackpad.rawValue
-    @AppStorage(EngineTuning.refreshKey) private var refreshRate = 60
+    @AppStorage(EngineTuning.refreshKey) private var refreshRate = Device.maxDisplayRefreshHz
     @AppStorage(EngineTuning.fastFlushKey) private var fastFlush = true
     @AppStorage(EngineTuning.pCoreQosKey) private var pCoreQos = false
     @AppStorage(EngineTuning.wfiSpinKey) private var wfiSpin = false
@@ -171,7 +171,7 @@ struct SettingsView: View {
                     }
                     .help(L10n.text("Preserves code cache capacity and active blocks; applies on next Mac boot."))
                     .accessibilityIdentifier("jit-compact-metadata-toggle")
-                    Text(L10n.text("30 Hz saves power, 60 Hz is smoothest (non-120 Hz devices cap at 60 Hz). Changes apply on next Mac boot."))
+                    Text(L10n.text("30 Hz saves power, 120 Hz requires a compatible display and can increase power use. Changes apply on next Mac boot."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Desk.card)

@@ -12,9 +12,7 @@ enum EngineTuning {
     static let compactJitMetadataKey = "henge.perf.compactJitMetadata"
 
     static let defaults: [String: String] = [
-        // 60, not 120: every frame macOS draws is emulated and replayed, so 120 Hz
-        // halves the CPU left for apps for animation few will notice.
-        "HV_HZ": "60",         // the refresh rate macOS is told its display has
+        "HV_HZ": "60",
         "HV_WFI_SPIN": "0",    // microseconds an idle CPU watches for work before sleeping
         "HV_SYNC_WAIT": "2",   // park long inter-CPU waits under serious or critical host heat pressure
         "HV_FLUSH": "2",       // disk flush: F_BARRIERFSYNC, ordered but without a full fsync
@@ -31,21 +29,12 @@ enum EngineTuning {
 #else
         env["HV_COMPACT_JIT_METADATA"] = d.bool(forKey: compactJitMetadataKey) ? "1" : "0"
 #endif
-        if [30, 120].contains(d.integer(forKey: refreshKey)) {
-            let requestedHz = d.integer(forKey: refreshKey)
-            if requestedHz == 120 && Device.maxDisplayRefreshHz < 120 {
-                env["HV_HZ"] = "60"
-                HengeLog.log("tuning", "HV_HZ capped to 60 for this \(Device.maxDisplayRefreshHz) Hz display")
-            } else {
-                env["HV_HZ"] = String(requestedHz)
-            }
-        }
+        let requested = (d.object(forKey: refreshKey) as? Int) ?? Device.maxDisplayRefreshHz
+        env["HV_HZ"] = String(requested)
         if (d.object(forKey: superblocksKey) as? Bool) ?? true { env["HV_SUPERBLOCKS"] = "1" } else { unsetenv("HV_SUPERBLOCKS") }
 #if os(iOS)
         if d.bool(forKey: wfiSpinKey) {
             env["HV_WFI_SPIN"] = "50"
-        } else if d.object(forKey: wfiSpinKey) == nil {
-            env["HV_WFI_SPIN"] = "20"
         }
         if d.object(forKey: fastFlushKey) as? Bool == false { env["HV_FLUSH"] = "0" }
         else if d.object(forKey: fastFlushKey) == nil { env["HV_FLUSH"] = "1" }
@@ -68,6 +57,9 @@ enum EngineTuning {
                     .trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "{Documents}", with: docs.path)
             }
         }
+        // Apply the display limit after file overrides too.
+        let hz = Int(env["HV_HZ"] ?? "") ?? 60
+        env["HV_HZ"] = String(min([30, 60, 120].contains(hz) ? hz : 60, Device.maxDisplayRefreshHz))
         for (k, v) in env.sorted(by: { $0.key < $1.key }) {
             setenv(k, v, 1)
             HengeLog.log("tuning", "\(k)=\(v)")

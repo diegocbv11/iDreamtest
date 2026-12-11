@@ -1,7 +1,7 @@
 import Foundation
 
 enum Device {
-    static let maxDisplayRefreshHz = 60
+    static let maxDisplayRefreshHz = Int(ProcessInfo.processInfo.environment["TEST_HZ"] ?? "60") ?? 60
 }
 
 enum HengeLog {
@@ -34,7 +34,13 @@ struct EngineTuningTests {
         expect(environment("HV_COMPACT_JIT_METADATA") == "0", "Compact metadata is opt-in")
         expect(environment("HV_RAM_TEST_SENTINEL") == "over-physical-memory",
                "Metadata settings preserve unrelated environment entries")
-        expect(environment("HV_HZ") == "60", "Unchanged refresh defaults")
+        expect(environment("HV_HZ") == String(Device.maxDisplayRefreshHz), "Panel default")
+        preferences.set(120, forKey: EngineTuning.refreshKey)
+        EngineTuning.apply(defaults: preferences, documents: documents)
+        expect(environment("HV_HZ") == String(Device.maxDisplayRefreshHz), "Display cap")
+        preferences.set(30, forKey: EngineTuning.refreshKey)
+        EngineTuning.apply(defaults: preferences, documents: documents)
+        expect(environment("HV_HZ") == "30", "Respect power saving preference")
         expect(environment("HV_STATS") == "0", "Interactive sessions do not profile hot CPU paths by default")
         expect(environment("HV_SYNC_WAIT") == "2", "Only hot sessions park long acknowledgements by default")
         expect(environment("HV_QOS") == "init", "Guest CPUs start below interactive priority by default")

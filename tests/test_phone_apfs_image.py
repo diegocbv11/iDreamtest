@@ -192,7 +192,7 @@ class PhoneAPFSImageTests(unittest.TestCase):
                     "/dev/disk42",
                     "GPT",
                     "APFS",
-                    "iPac SSD",
+                    "iDream SSD",
                     "100%",
                 ]
             ],
