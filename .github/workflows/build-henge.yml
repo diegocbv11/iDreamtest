@@ -13,8 +13,10 @@
 
 name: Build iDream IPA
 
-# Manual only (Actions tab > Build iDream IPA > Run workflow): pushes to main don't build an IPA.
+# Build this performance branch automatically. Keep main manual.
 on:
+  push:
+    branches: [performance-120hz]
   workflow_dispatch:
     inputs:
       version:
@@ -44,6 +46,13 @@ jobs:
         with:
           path: Henge
           fetch-depth: 0
+
+      - name: Test display tuning
+        working-directory: Henge
+        run: |
+          swiftc ios/Henge/EngineTuning.swift tests/test_engine_tuning.swift -o "$RUNNER_TEMP/tuning"
+          TEST_HZ=60 "$RUNNER_TEMP/tuning"
+          TEST_HZ=120 "$RUNNER_TEMP/tuning"
 
       # fetch_deps.sh copies prebuilt pieces out of a BUILT Husk checkout:
       # StikJIT.xcframework (vendored in Husk's repo, comes with checkout),

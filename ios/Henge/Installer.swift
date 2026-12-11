@@ -417,7 +417,7 @@ final class Installer: NSObject, ObservableObject {
                 throw message("Cannot access \"\(driveName)\". Make sure the external drive is connected and writable.")
             }
         }
-        (mac.screenWidth, mac.screenHeight) = Device.fittingScreen
+        (mac.screenWidth, mac.screenHeight) = Device.isPad ? Device.fittingScreen : Device.performanceScreen
         let fm = FileManager.default
         let dir = mac.directory
         let romDest = mac.rom
