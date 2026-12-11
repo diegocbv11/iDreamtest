@@ -10,4 +10,4 @@ jobs:
     steps:
       - run: |
           root=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
-          grep -riE 'foldable|foldState|hingeAngle|displayPosture|foldAngle|devicePosture|halfFold|tabletop|bent|unfolded|isFolded|flexMode' "$root"/{UIKit,SwiftUI,CoreMotion,SwiftUICore}.framework/{Headers,Modules} --include='*.h' --include='arm64-apple-ios.swiftinterface' | cut -c 120-420 | head -80
+          grep -riE "hinge|foldable|foldingState|displayAngle|flexibleDisplay|devicePosture|folded|bendAngle|deviceAngle|displayPosture|creaseAngle|tabletop|deviceBend|displayBend" "$root" --include="*.h" --include="arm64*-apple-ios.swiftinterface" | grep -viE "caseInsensitive|unfolded|hingeJoint|hingeConstraint" |cut -c 120-450 |head -60
