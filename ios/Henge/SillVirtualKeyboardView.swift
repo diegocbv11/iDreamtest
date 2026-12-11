@@ -103,14 +103,16 @@ struct SillVirtualKeyboardView: View {
             let maxX = max(container.width / 2, container.width - halfW - 4)
             let minY = min(container.height / 2, halfH + max(insets.top + 8, 12))
             let maxY = max(container.height / 2, container.height - halfH - max(insets.bottom + 8, 10))
-            let centerX = min(max(normX * container.width + dragDelta.width, minX), maxX)
+            let startX = min(max(normX * container.width, minX), maxX)
+            let centerX = min(max(startX + dragDelta.width, minX), maxX)
             let centerY = min(max(normY * container.height + dragDelta.height, minY), maxY)
 
             VStack(spacing: max(6 * s, 4)) {
                 headerAndShortcutsBar(
                     scale: s,
                     innerWidth: innerWidth,
-                    containerSize: container
+                    containerSize: container,
+                    horizontalBounds: minX...maxX
                 )
 
                 if showCompose {
@@ -192,7 +194,8 @@ struct SillVirtualKeyboardView: View {
     private func headerAndShortcutsBar(
         scale s: CGFloat,
         innerWidth: CGFloat,
-        containerSize: CGSize
+        containerSize: CGSize,
+        horizontalBounds: ClosedRange<CGFloat>
     ) -> some View {
         VStack(spacing: 4) {
             // Top bar: Grabber handle (drag to move, double-tap to reset), resize pills, IME compose & Hide
@@ -207,12 +210,16 @@ struct SillVirtualKeyboardView: View {
                 .frame(maxWidth: .infinity, minHeight: 28)
                 .contentShape(Rectangle())
                 .gesture(
-                    DragGesture(minimumDistance: 2)
-                        .updating($dragDelta) { value, state, _ in
+                    DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                        .updating($dragDelta) { value, state, transaction in
+                            transaction.disablesAnimations = true
                             state = value.translation
                         }
                         .onEnded { value in
-                            normX = min(max((normX * containerSize.width + value.translation.width) / max(containerSize.width, 1), 0.1), 0.9)
+                            let left = horizontalBounds.lowerBound
+                            let right = horizontalBounds.upperBound
+                            let start = min(max(normX * containerSize.width, left), right)
+                            normX = min(max(start + value.translation.width, left), right) / max(containerSize.width, 1)
                             normY = min(max((normY * containerSize.height + value.translation.height) / max(containerSize.height, 1), 0.15), 0.94)
                         }
                 )

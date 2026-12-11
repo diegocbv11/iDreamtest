@@ -50,7 +50,9 @@ jobs:
       - name: Test display tuning
         working-directory: Henge
         run: |
-          make test-memory-config
+          make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs
+          build/test_dns_lifecycle
+          build/test_pvg_page_runs
           swiftc ios/Henge/EngineTuning.swift tests/test_engine_tuning.swift -o "$RUNNER_TEMP/tuning"
           TEST_HZ=60 "$RUNNER_TEMP/tuning"
           TEST_HZ=120 "$RUNNER_TEMP/tuning"

@@ -254,8 +254,15 @@ static void *lookup(void *arg) {
             } else {
                 atomic_store(&unanswered_in_a_row, 0);
             }
-            reply(q, q->done && !q->failed ? 0 : 2); /* SERVFAIL when nothing came */
-            atomic_fetch_add(&answered, 1);
+            if (!q->done) {
+                /* No resolver response (timeout or lost IPC). Forward once, just as
+                   for startup failure. Preserve explicit DNS negatives and errors. */
+                q->send(q->frame, q->len, 0);
+                atomic_fetch_add(&handed_back, 1);
+            } else {
+                reply(q, q->failed ? 2 : 0);
+                atomic_fetch_add(&answered, 1);
+            }
         }
     }
     free(q);

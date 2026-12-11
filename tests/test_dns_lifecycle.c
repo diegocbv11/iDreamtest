@@ -52,7 +52,8 @@ void DNSServiceRefDeallocate(DNSServiceRef ref) {
     atomic_fetch_sub(&active, 1);
 }
 static void send_frame(const uint8_t *frame, uint32_t len, int to_guest) {
-    if (!to_guest || len < 54 || !(frame[44] & 0x80)) exit(1);
+    if (len < 54 || !!(frame[44] & 0x80) != !!to_guest) exit(1);
+    if (!!to_guest == !!atomic_load(&fail_lookup)) exit(1);
     atomic_fetch_add(&sent, 1);
     while (atomic_load(&block_send) && !atomic_load(&release_send)) usleep(1000);
 }
