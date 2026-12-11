@@ -4,6 +4,8 @@ import Foundation
 struct GuestRAMBudgetTests {
     static func main() {
         let m1 = GuestRAMBudget(physicalMemoryBytes: 7644 << 20, jitCacheMB: 1024)
+        precondition(m1.suggestedPhoneRAMMB == 3072)
+        precondition(GuestRAMBudget(physicalMemoryBytes: 12288 << 20, jitCacheMB: 1024).suggestedPhoneRAMMB == 6656)
         precondition(m1.physicalRAMMB == 7644)
         precondition(m1.allPhysicalRAMMB == 7644, "Use detected RAM, not the marketed 8 GB.")
         precondition(m1.estimatedJITFootprintMB == 1792)

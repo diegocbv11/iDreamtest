@@ -30,6 +30,16 @@ struct GuestRAMBudget {
         jitCacheMB + jitCacheMB * 3 / 4
     }
 
+    private var hostReserveMB: Int {
+        max(2048, physicalRAMMB / 4) + estimatedJITFootprintMB + 512
+    }
+
+    /// Initial suggestion only. Leave existing machines and manual choices intact.
+    var suggestedPhoneRAMMB: Int {
+        let available = (physicalRAMMB - hostReserveMB) / Self.stepMB * Self.stepMB
+        return min(allPhysicalRAMMB, max(2048, available))
+    }
+
     func notice(for ramMB: Int) -> Notice? {
         guard Self.isValidPortableRAMMB(ramMB) else {
             return Notice(text: L10n.text("Invalid memory setting; currently 1–16 GB is supported."), isHighRisk: true)
@@ -42,7 +52,7 @@ struct GuestRAMBudget {
         }
         let remaining = physicalRAMMB - ramMB
         // This threshold informs the warning, not allocation or boot eligibility.
-        if remaining < max(2048, physicalRAMMB / 4) + estimatedJITFootprintMB + 512 {
+        if remaining < hostReserveMB {
             return Notice(
                 text: L10n.format("About %@ of physical RAM remains, which must still cover iPadOS, JIT, iDream, and the GPU. Heavy workloads may exhaust memory; this configuration can still boot.", String(describing: Self.text(remaining))),
                 isHighRisk: true

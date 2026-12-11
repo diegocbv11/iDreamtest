@@ -61,6 +61,8 @@ static int tree_load(TlVolume *vol, Hfs *h, Tree *t);
 static size_t fork_extents(TlVolume *vol, Hfs *h, const Fork *f, uint32_t file_id, int resource, Extent **out) {
     size_t n = 0, cap = 16;
     Extent *e = malloc(cap * sizeof *e);
+    *out = NULL;
+    if (!e) return 0;
     uint32_t have = 0;
     for (int i = 0; i < 8 && f->ext[i].count; i++) e[n++] = f->ext[i], have += f->ext[i].count;
     if (have < f->blocks && file_id != 3 && h->extents.cache) {
@@ -78,7 +80,13 @@ static size_t fork_extents(TlVolume *vol, Hfs *h, const Fork *f, uint32_t file_i
                 for (int i = 0; i < 8; i++) {
                     Extent x = {be32(rec + 8 * i), be32(rec + 4 + 8 * i)};
                     if (!x.count) break;
-                    if (n == cap) e = realloc(e, (cap *= 2) * sizeof *e);
+                    if (n == cap) {
+                        if (cap > SIZE_MAX / 2 / sizeof *e) { free(e); return 0; }
+                        Extent *grown = realloc(e, 2 * cap * sizeof *e);
+                        if (!grown) { free(e); return 0; }
+                        e = grown;
+                        cap *= 2;
+                    }
                     e[n++] = x, have += x.count;
                 }
             }
@@ -94,6 +102,7 @@ static ssize_t fork_read(TlVolume *vol, Hfs *h, const Fork *f, uint32_t file_id,
     if (len > f->size - off) len = (size_t)(f->size - off);
     Extent *ext;
     size_t n = fork_extents(vol, h, f, file_id, resource, &ext);
+    if (!ext) return -1;
     uint8_t *out = buf;
     size_t done = 0;
     uint64_t pos = 0; /* the fork offset where the current extent starts */
