@@ -274,9 +274,13 @@ struct SillControlsTests {
                && scrollSwipe.actions.contains(where: { if case .hidTouch(id: 10, phase: 1, x: _, y: _, tsMs: _) = $0 { return true }; return false }),
                "1-finger swipe in direct mode drives smooth synthetic 2-finger Magic Trackpad 2 scrolling")
         let swipeUp = direct.touchesEnded([34], tapsClick: true, tsMs: 10200, now: 10.2)
-        expect(!direct.directScrolling
-               && swipeUp.actions.contains(.hidTouch(id: 9, phase: 2, x: 0, y: 0, tsMs: 10200))
-               && swipeUp.actions.contains(.hidTouch(id: 10, phase: 2, x: 0, y: 0, tsMs: 10200))
+        let lifts = scrollSwipe.actions.compactMap { action -> SillTouchAction? in
+            guard case let .hidTouch(id, 1, x, y, _) = action else { return nil }
+            return .hidTouch(id: id, phase: 2, x: x, y: y, tsMs: 10200)
+        }
+        expect(!direct.directScrolling && lifts.count == 2
+               && lifts.allSatisfy { swipeUp.actions.contains($0) }
+               && swipeUp.actions.contains(.hidTouchFrame(tsMs: 10200))
                && !swipeUp.actions.contains(where: { if case .absolutePointer(_, _, buttons: 1) = $0 { return true }; return false }),
                "Ending swipe lifts synthetic scroll contacts cleanly without stray click")
 
