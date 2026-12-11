@@ -5,8 +5,9 @@ import CoreGraphics
 struct SillControlsTests {
     static func main() {
         var checks = 0
+        var failed: [String] = []
         func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
-            precondition(condition(), message)
+            if !condition() { failed.append(message) }
             checks += 1
         }
 
@@ -129,7 +130,10 @@ struct SillControlsTests {
             viewSize: viewSize, tapsClick: true, now: 3.0
         )
         let holdActs = engine.fireHoldTimer()
-        expect(engine.holdingDrag && holdActs == [.mouseButton(button: 0, down: true), .hapticMedium], "Hold timer starts drag with haptic")
+        expect(engine.holdingDrag && holdActs.count == 3 && holdActs.prefix(1).contains(where: {
+            if case .hidTouch(_, 0, _, _, _) = $0 { return true }
+            return false
+        }) && Array(holdActs.suffix(2)) == [.mouseButton(button: 0, down: true), .hapticMedium], "Hold timer starts drag with haptic")
         let addSecond = engine.touchesBegan(
             [SillTouchSample(token: 11, location: CGPoint(x: 430, y: 300), previousLocation: CGPoint(x: 430, y: 300), timestamp: 3.5)],
             viewSize: viewSize, tapsClick: true, now: 3.5
@@ -305,6 +309,7 @@ struct SillControlsTests {
         let shownByToggle = SessionHUDPolicy.toggleControls(controlsHidden: &hidden, keyboard: &kb, showRevealHint: &revealHint)
         expect(!shownByToggle && !hidden, "Second 4-finger toggle reveals hidden HUD")
 
+        precondition(failed.isEmpty, failed.joined(separator: " | "))
         print("Sill controls: \(checks) checks passed")
     }
 }
