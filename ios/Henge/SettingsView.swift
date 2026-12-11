@@ -2,6 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @AppStorage("duo.table") private var tableMode = true
+    @AppStorage("duo.compact") private var compactPad = false
+    @AppStorage("duo.clean") private var cleanScreen = false
+    @AppStorage("duo.cool") private var earlyCooling = false
+
     @Environment(\.locale) private var interfaceLocale
     private enum SSDDialog {
         case confirmEject
@@ -146,6 +151,18 @@ struct SettingsView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .listRowBackground(Desk.card)
+                }
+                if !Device.isPad {
+                    Section("iPhone Duo · Experimental") {
+                        if #available(iOS 27.1, *) {
+                            Toggle("Modo de mesa ao dobrar", isOn: $tableMode)
+                        }
+                        Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
+                        Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)
+                        Toggle("Reduzir atividade ao começar a aquecer", isOn: $earlyCooling)
+                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra. O controle térmico não muda a taxa de atualização.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section(L10n.text("Performance & Engine Tuning")) {
                     Picker(L10n.text("Display Refresh Rate"), selection: $refreshRate) {

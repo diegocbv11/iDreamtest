@@ -55,6 +55,7 @@ final class SillKeyboardController: ObservableObject {
 /// Apple iPadOS Floating Keyboard + Magic Keyboard (English + inline iPadOS IME compose).
 struct SillVirtualKeyboardView: View {
     @ObservedObject var controller: SillKeyboardController
+    var docked = false
     let onSwitchToIME: () -> Void
     let onDismiss: () -> Void
 
@@ -86,9 +87,10 @@ struct SillVirtualKeyboardView: View {
             let maxAllowedWidth = max(container.width - 8, 220)
             let minAllowedWidth = isPad ? min(375, maxAllowedWidth) : min(250, maxAllowedWidth)
             let baseDeckWidth: CGFloat = isPad ? 580 : min(max(container.width - 10, minAllowedWidth), 430)
-            let deckWidth = min(max(baseDeckWidth * CGFloat(liveScale), minAllowedWidth), maxAllowedWidth)
-            let s = deckWidth / (isPad ? 580 : 420)
-            let keyHeight: CGFloat = (isPad ? 40 : 34) * s
+            let deckWidth = docked ? container.width : min(max(baseDeckWidth * CGFloat(liveScale), minAllowedWidth), maxAllowedWidth)
+            let s = docked ? min(deckWidth / 420, 1.15) : deckWidth / (isPad ? 580 : 420)
+            let keySpace = container.height - (showCompose ? 142 : 94) - 4 * max(4 * s, 3.5)
+            let keyHeight: CGFloat = docked ? max(22, keySpace / 5) : (isPad ? 40 : 34) * s
             let rowSpacing: CGFloat = max((isPad ? 5.5 : 4) * s, 3.5)
             let keySpacing: CGFloat = max((isPad ? 5 : 3.5) * s, 2.5)
             let keyRadius: CGFloat = max((isPad ? 7.5 : 6) * s, 5)
@@ -146,10 +148,10 @@ struct SillVirtualKeyboardView: View {
             .padding(.horizontal, deckPaddingH)
             .padding(.top, 7)
             .padding(.bottom, max(10 * s, 8))
-            .frame(width: deckWidth)
+            .frame(width: deckWidth, height: docked ? container.height : nil)
             .background { deckSurface(radius: deckRadius) }
             .overlay(alignment: .bottomTrailing) {
-                cornerResizeHandle(baseDeckWidth: baseDeckWidth)
+                if !docked { cornerResizeHandle(baseDeckWidth: baseDeckWidth) }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: deckRadius, style: .continuous)
@@ -165,14 +167,14 @@ struct SillVirtualKeyboardView: View {
             }
             .shadow(color: Color.black.opacity(0.42), radius: 26, y: 10)
             .environment(\.colorScheme, .dark)
-            .position(x: centerX, y: centerY)
+            .position(x: docked ? container.width / 2 : centerX, y: docked ? container.height / 2 : centerY)
             .gesture(
                 MagnificationGesture()
                     .updating($pinchScale) { value, state, _ in
                         state = value
                     }
                     .onEnded { value in
-                        savedScale = clampedScale(savedScale * Double(value))
+                        if !docked { savedScale = clampedScale(savedScale * Double(value)) }
                     }
             )
         }
@@ -232,6 +234,8 @@ struct SillVirtualKeyboardView: View {
                     }
                 }
 
+                .allowsHitTesting(!docked)
+
                 // Inline IME compose toggle pill
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -288,6 +292,8 @@ struct SillVirtualKeyboardView: View {
                     .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
                 }
                 .background(Color.white.opacity(0.10), in: Capsule())
+
+                .disabled(docked)
 
                 // System full IME handoff button
                 Button {

@@ -42,7 +42,21 @@ struct SessionView: View {
     @StateObject private var sillKeyboard = SillKeyboardController()
     @State private var zoomed = false
     @State private var showDetails = false
+    @AppStorage("duo.table") private var tableMode = true
+    @AppStorage("duo.compact") private var compactPad = false
+    @AppStorage("duo.clean") private var cleanScreen = false
+    @AppStorage("duo.cool") private var earlyCooling = false
+    @State private var folded = false
+    @State private var closed = false
     @State private var controlsHidden = false
+
+    private var docked: Bool {
+        tableMode && folded && keyboard == .sill && !display.isExternal
+    }
+
+    private func applyCursor() {
+        henge_vm_set_cursor_style(touchMode == .directPointer ? 0 : Int32(cursorScale), sharpCursor ? 1 : 0)
+    }
     @State private var showRevealHint = false
     @AppStorage("henge.controls.hintsShown") private var revealHintsShown = 0
     @State private var pointerRefused = false
@@ -109,6 +123,9 @@ struct SessionView: View {
                 landscape: landscape,
                 zoomed: zoomed,
                 typing: keyboard == .systemIME,
+                docked: docked,
+                compact: compactPad && !Device.isPad && (closed || full.width < 500),
+                direct: touchMode == .directPointer,
                 sillKeyboardOpen: false,
                 centre: zoomCentre,
                 aspect: mac.aspect
@@ -161,6 +178,7 @@ struct SessionView: View {
                     if keyboard == .sill {
                         SillVirtualKeyboardView(
                             controller: sillKeyboard,
+                            docked: docked,
                             onSwitchToIME: {
                                 sillKeyboard.releaseAll()
                                 keyboard = .systemIME
@@ -170,7 +188,8 @@ struct SessionView: View {
                                 keyboard = .none
                             }
                         )
-                        .frame(width: full.width, height: full.height)
+                        .frame(width: full.width, height: docked ? full.height / 2 : full.height)
+                        .offset(y: docked ? full.height / 2 : 0)
                         .zIndex(15)
                     }
                     if !layout.fillsPhone {
@@ -244,6 +263,19 @@ struct SessionView: View {
             .onReceive(NotificationCenter.default.publisher(for: Trackpad.revealTap)) { _ in
                 toggleControlsFromGesture()
             }
+            .background {
+                if #available(iOS 27.1, *), !Device.isPad {
+                    HingeMonitor(folded: $folded, closed: $closed)
+                }
+            }
+            .onChange(of: folded) { partial in
+                guard tableMode, !display.isExternal else { return }
+                sillKeyboard.releaseAll()
+                if partial && state != 2 {
+                    zoomed = false
+                    keyboard = .sill
+                }
+            }
             .onAppear { shown = layout.shown }
             .onChange(of: layout.shown) { shown = $0 }
         }
@@ -282,11 +314,13 @@ struct SessionView: View {
             if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll(); sillKeyboard.releaseAll() }
         }
         .onChange(of: scrollSpeed) { value in HardwareMouse.shared.updateScrollSpeed(value) }
-        .onChange(of: cursorScale) { value in henge_vm_set_cursor_style(Int32(value), sharpCursor ? 1 : 0) }
-        .onChange(of: sharpCursor) { value in henge_vm_set_cursor_style(Int32(cursorScale), value ? 1 : 0) }
+        .onChange(of: cursorScale) { _ in applyCursor() }
+        .onChange(of: sharpCursor) { _ in applyCursor() }
+        .onChange(of: touchModeRaw) { _ in applyCursor() }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            henge_vm_set_cursor_style(Int32(cursorScale), sharpCursor ? 1 : 0)
+            if !Device.isPad && cleanScreen { controlsHidden = true }
+            applyCursor()
             HardwareMouse.shared.start(scrollSpeed: scrollSpeed)
             VolumeClicks.shared.start()
         }
@@ -329,18 +363,27 @@ struct SessionView: View {
             CGSize(width: min(touch.width / max(screen.width, 1), 1), height: min(touch.height / max(screen.height, 1), 1))
         }
 
-        init(full: CGSize, insets: EdgeInsets, landscape: Bool, zoomed: Bool, typing: Bool, sillKeyboardOpen: Bool = false, centre: CGPoint, aspect: CGFloat) {
+        init(full: CGSize, insets: EdgeInsets, landscape: Bool, zoomed: Bool, typing: Bool, docked: Bool, compact: Bool, direct: Bool, sillKeyboardOpen: Bool = false, centre: CGPoint, aspect: CGFloat) {
             self.full = full
             self.insets = insets
             let big = full.height >= 600 // an iPad on its side, or a window on one
-            if zoomed {
+            if docked {
+                let height = min(full.height / 2, full.width / aspect)
+                let width = height * aspect
+                screen = CGRect(x: (full.width - width) / 2, y: (full.height / 2 - height) / 2,
+                                width: width, height: height)
+                touch = direct ? screen : CGRect(x: 0, y: 0, width: full.width, height: full.height / 2)
+                fillsPhone = true
+                toolsY = 0
+                pad = .zero
+            } else if zoomed {
                 // Upright, as tall as the device. On its side, bigger than it fits: a big screen needs less.
                 let height = landscape ? full.height * (big ? 1.5 : 2) : max(full.height - insets.bottom, full.width / aspect)
                 let width = height * aspect
                 let x = min(0, max(full.width - width, full.width / 2 - centre.x * width))
                 let y = min(0, max(full.height - height, full.height / 2 - centre.y * height))
                 screen = CGRect(x: x, y: y, width: width, height: height)
-                touch = CGRect(origin: .zero, size: full)
+                touch = direct ? screen.intersection(CGRect(origin: .zero, size: full)) : CGRect(origin: .zero, size: full)
                 fillsPhone = true
                 toolsY = 0
                 pad = .zero
@@ -357,7 +400,7 @@ struct SessionView: View {
                 let width = height * aspect
                 let y = typing ? insets.top + bar : (full.height - height) / 2
                 screen = CGRect(x: (full.width - width) / 2, y: y, width: width, height: height)
-                touch = CGRect(origin: .zero, size: full)
+                touch = direct ? screen.intersection(CGRect(origin: .zero, size: full)) : CGRect(origin: .zero, size: full)
                 fillsPhone = true
                 toolsY = 0
                 pad = .zero
@@ -372,20 +415,21 @@ struct SessionView: View {
                 let width = height * aspect
                 let y = sillKeyboardOpen ? topBar + max((availH - height) / 2, 0) : (full.height - height) / 2
                 screen = CGRect(x: (full.width - width) / 2, y: y, width: width, height: height)
-                touch = CGRect(origin: .zero, size: full)
+                touch = direct ? screen.intersection(CGRect(origin: .zero, size: full)) : CGRect(origin: .zero, size: full)
                 fillsPhone = true
                 toolsY = 0
                 pad = .zero
             } else {
-                let width = full.width - 16
+                let width = full.width - (compact ? 0 : 16)
                 let height = width / aspect
-                screen = CGRect(x: 8, y: insets.top + 6, width: width, height: height)
+                screen = CGRect(x: compact ? 0 : 8, y: insets.top + 6, width: width, height: height)
                 touch = screen
                 fillsPhone = false
                 toolsY = screen.maxY + 10
                 let top = typing ? screen.maxY + 8 : toolsY + 54 + 10
                 let bottom = full.height - insets.bottom - (typing ? 8 : 0)
-                pad = CGRect(x: 8, y: top, width: width, height: max(bottom - top, 60))
+                let padHeight = max(bottom - top, 60) * (compact ? 0.72 : 1)
+                pad = CGRect(x: 8, y: compact ? bottom - padHeight : top, width: full.width - 16, height: padHeight)
             }
         }
     }
@@ -784,7 +828,7 @@ struct SessionView: View {
     }
 
     private func applyHostHeat(_ state: ProcessInfo.ThermalState) {
-        let high = state == .serious || state == .critical
+        let high = state == .serious || state == .critical || (earlyCooling && state == .fair)
         henge_vm_set_host_thermal_pressure(high ? 1 : 0)
         thermalState = state
         HengeLog.log("session", "thermal state: \(Self.thermalLabel(state))")
@@ -925,7 +969,7 @@ struct SessionView: View {
         bootRAM = ram
         if hasSnapshot && !wantRecovery { bootCPUs = activeCPUs }
         ramMode = henge_vm_ram_mode()
-        henge_vm_set_cursor_style(Int32(cursorScale), sharpCursor ? 1 : 0)
+        applyCursor()
         HengeLog.log("session", "active RAM \(ram) MB, CPUs \(bootCPUs), backing mode \(ramMode)")
         started = Date()
         var used = configuredMac
@@ -964,7 +1008,7 @@ struct SessionView: View {
                 break
             }
             tick += 1
-            let report = tick % 10 == 0
+            let report = tick % (showDetails ? 10 : 60) == 0
             if showDetails || report {
                 let now = ProcessInfo.processInfo.systemUptime, blocks = henge_vm_blocks()
                 let rate = Double(blocks &- lastBlocks) / max(now - lastTime, 0.001)
@@ -987,9 +1031,9 @@ struct SessionView: View {
                                  + "thermal \(Self.thermalLabel(heat))")
                     lastGPUFrames = gpuFrames
                     lastGPUSample = now
-                    JITBootstrap.releaseLingeringDebugger()
                 }
             }
+            if tick % 10 == 0 { JITBootstrap.releaseLingeringDebugger() }
             if tick == 60 && !stillWallpaperTipShown { // about when the desktop is up after a login
                 stillWallpaperTipShown = true
                 showWallpaperTip = true
@@ -1013,4 +1057,25 @@ struct SessionView: View {
         MacPreview.saveNow(for: currentMac)
         InstantResume.forceStop(currentMac)
     }
+}
+
+@available(iOS 27.1, *)
+private struct HingeMonitor: UIViewRepresentable {
+    @Binding var folded: Bool
+    @Binding var closed: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.addInteraction(UIHingeInteraction { _, update in
+            let partial = update.hinge?.status == .partiallyOpen
+            let shut = update.hinge?.status == .closed
+            DispatchQueue.main.async {
+                if folded != partial { folded = partial }
+                if closed != shut { closed = shut }
+            }
+        })
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
 }

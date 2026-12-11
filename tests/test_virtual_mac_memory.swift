@@ -67,6 +67,13 @@ struct VirtualMacMemoryTests {
     }
 
     static func main() throws {
+        for automatic in [false, true] {
+            var guest = mac(automatic: automatic)
+            guest.retina = true
+            guest.screenWidth = 1600
+            guest.screenHeight = 900
+            try check(guest.screen == (1920, 1320) && !guest.isRetina, "Fixed 1920 × 1320 mode")
+        }
         let previousFile = getenv("HV_RAM_FILE").map { String(cString: $0) }
         defer {
             try? FileManager.default.removeItem(at: Machines.root)

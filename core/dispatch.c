@@ -468,7 +468,7 @@ static int wait_for_interrupt(HvCpu *cpu) {
        (a pipe, a Mach message: macOS is made of these), and waking a sleeping host
        thread takes far longer than that: watch for it a little first. HV_WFI_SPIN: microseconds. */
     int spin_us = hv_knob[HV_K_WFI_SPIN];
-    if (spin_us) {
+    if (spin_us && !hv_host_hot()) {
         static int sleep_ok = -1; /* does the host's WFE come back soon by itself? (see wfe()) */
         if (sleep_ok < 0) {
             __asm__ volatile("sevl; wfe" ::: "memory");

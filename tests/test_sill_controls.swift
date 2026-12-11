@@ -206,6 +206,12 @@ struct SillControlsTests {
 
         // 4. Direct Touch Pointer mode (Sill full-screen style): Port 3 USB absolute pointer + synthetic MT2 scroll.
         let screenRect = CGRect(x: 100, y: 50, width: 800, height: 600)
+        let panel = CGRect(x: 40, y: 12, width: 960, height: 660)
+        for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let pt = CGPoint(x: panel.minX + CGFloat(x) * panel.width, y: panel.minY + CGFloat(y) * panel.height)
+            let mapped = SillTouchEngine.absolutePoint(location: pt, in: panel, fallbackSize: viewSize)
+            expect(mapped.x == Int32(x * 32767) && mapped.y == Int32(y * 32767), "Duo screen corner")
+        }
         let mappedMid = SillTouchEngine.absolutePoint(location: CGPoint(x: 500, y: 350), in: screenRect, fallbackSize: viewSize)
         expect(mappedMid.x == 16384 && mappedMid.y == 16384, "screenRect center maps accurately to 0...32767 midpoint")
 

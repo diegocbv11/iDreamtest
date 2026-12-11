@@ -390,6 +390,7 @@ extern int hv_knob[HV_K_COUNT];
 int hv_knob_set(HvMachine *m, const char *name, int value);
 /* HV_SYNC_WAIT=2 parks long acknowledgement waits only under reported host heat pressure. */
 void hv_set_host_thermal_pressure(int high);
+int hv_host_hot(void);
 /* Debugging (HV_WATCH): which pages keep losing their translations. */
 extern uint32_t *hv_smc_counts;
 extern uint64_t *hv_smc_last;

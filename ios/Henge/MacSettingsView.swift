@@ -383,50 +383,11 @@ struct MacSettingsView: View {
                 .padding(17)
                 .deskCard()
 
-                if Device.fittingScreen.height != 1080 {
-                    DeskHeading(L10n.text("Display"))
-                    VStack(alignment: .leading, spacing: 12) {
-                        if mac.adaptsToHost {
-                            if Device.isPad {
-                                Toggle(L10n.text("Retina High Resolution"), isOn: Binding(get: { mac.isRetina }, set: { mac.retina = $0; save() }))
-                                    .font(.system(size: 16))
-                                    .disabled(machines.deleting != nil || machines.moving != nil || machines.resizing != nil)
-                            }
-                            Text(L10n.format("Auto-configured for this %@ at %@ × %@. Turn off \"Portable SSD Auto-Adapt\" above to lock resolution manually. Applies on next boot.", String(describing: Device.name), String(describing: mac.screen.width), String(describing: mac.screen.height)))
-                                .font(.system(size: 13)).foregroundStyle(Desk.dim)
-                        } else {
-                            Picker(L10n.text("Screen Resolution"), selection: Binding(get: {
-                                if mac.isRetina { return "retina" }
-                                if mac.screen.width == Device.performanceScreen.width,
-                                   mac.screen.height == Device.performanceScreen.height { return "performance" }
-                                if mac.screen.width == 1920, mac.screen.height == 1080 { return "wide" }
-                                return "fit"
-                            }, set: { choice in
-                                mac.retina = choice == "retina"
-                                switch choice {
-                                case "retina": break
-                                case "performance": (mac.screenWidth, mac.screenHeight) = Device.performanceScreen
-                                case "wide": (mac.screenWidth, mac.screenHeight) = (1920, 1080)
-                                default: (mac.screenWidth, mac.screenHeight) = Device.fittingScreen
-                                }
-                                save()
-                            })) {
-                                if Device.isPad {
-                                    Text("Retina").tag("retina")
-                                    Text(L10n.text("Performance")).tag("performance")
-                                }
-                                Text(L10n.text("Fit Screen")).tag("fit")
-                                Text("16:9").tag("wide")
-                            }
-                            .pickerStyle(.segmented)
-                            .disabled(machines.deleting != nil || machines.moving != nil || machines.resizing != nil)
-                            Text(L10n.format("%@ × %@. %@Applies on next boot.", String(describing: mac.screen.width), String(describing: mac.screen.height), String(describing: Device.isPad ? L10n.text("\"Performance\" reduces GPU load by ~30%. ") : "")))
-                                .font(.system(size: 13)).foregroundStyle(Desk.dim)
-                        }
-                    }
+                DeskHeading(L10n.text("Display"))
+                Text("1920 × 1320")
                     .padding(17)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .deskCard()
-                }
 
                 DeskHeading(L10n.text("Storage Location"))
                 VStack(alignment: .leading, spacing: 11) {

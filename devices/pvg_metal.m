@@ -18,6 +18,7 @@
 #include <sys/utsname.h>
 
 /* 1080p shrunk onto a phone would make a normal pointer a few dots across; an iPad's screen needs less. */
+static _Atomic int hv_cursor_hidden;
 static _Atomic int hv_cursor_scale_val = 0;
 static _Atomic int hv_cursor_sharp_val = -1;
 
@@ -579,7 +580,7 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
                         (unsigned long)c.writeMask);
             }
         }
-        if (state && tag == 0xe && getenv("HV_PVG_TRACE_FILE")) {
+        if (state && tag == 0xe && hv_pvg_trace_on()) {
             MTLRenderPipelineDescriptor *rp = descriptor;
             objc_setAssociatedObject(state, "hvname", [NSString stringWithFormat:@"%@ / %@ -> fmt %lu blend %d", rp.vertexFunction.name, rp.fragmentFunction.name, (unsigned long)rp.colorAttachments[0].pixelFormat, (int)rp.colorAttachments[0].blendingEnabled], OBJC_ASSOCIATION_RETAIN);
         }
@@ -599,7 +600,7 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
         NSError *err = nil;
         id state = [device newComputePipelineStateWithDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:&err];
         if (!state) [self complain:[NSString stringWithFormat:@"compute pipeline: %@", err.localizedDescription]];
-        else objc_setAssociatedObject(state, "hvname", [NSString stringWithFormat:@"compute %@", [[descriptor computeFunction] name]], OBJC_ASSOCIATION_RETAIN);
+        else if (hv_pvg_trace_on()) objc_setAssociatedObject(state, "hvname", [NSString stringWithFormat:@"compute %@", [[descriptor computeFunction] name]], OBJC_ASSOCIATION_RETAIN);
         return state;
     }
     if (tag == 3) { /* sampler: {tag, size, ref, bits, lod min, lod max, ...} */
@@ -1512,7 +1513,7 @@ typedef struct {
         id state = [self get:U32(0) task:task];
         if (state) [e setRenderPipelineState:state];
         pipeline_set = state != nil;
-        if (tracing) fprintf(stderr, "trace:  pipeline %u %s\n", U32(0), [objc_getAssociatedObject(state, "hvname") UTF8String]);
+        if (tracing) fprintf(stderr, "trace:  pipeline %u %s\n", U32(0), [(objc_getAssociatedObject(state, "hvname") ?: @"unlabelled") UTF8String]);
         break;
     }
     case 125: case 110: case 157: { /* vertex, fragment, tile buffers: {index, count}, {ref, offset}... */
@@ -1899,7 +1900,7 @@ typedef struct {
         id state = [self get:U32(0) task:task];
         if (state) [e setComputePipelineState:state];
         pipeline_set = state != nil;
-        if (tracing) fprintf(stderr, "trace:  pipeline %u %s\n", U32(0), [objc_getAssociatedObject(state, "hvname") UTF8String]);
+        if (tracing) fprintf(stderr, "trace:  pipeline %u %s\n", U32(0), [(objc_getAssociatedObject(state, "hvname") ?: @"unlabelled") UTF8String]);
         break;
     }
     case 203: {
@@ -2369,7 +2370,7 @@ static const uint8_t *half_to_byte(void) {
         if (where != last) fprintf(stderr, "pvgcursor at %u,%u shown %d flag %d\n", where & 0xffff, where >> 16, cursor_shown, page[0xe04]);
         last = where;
     }
-    if (where == 0xffffffff) return;
+    if (where == 0xffffffff || atomic_load_explicit(&hv_cursor_hidden, memory_order_relaxed)) return;
     /* Bigger than the guest draws it. The hot spot stays where it points. */
     const int scale = cursor_scale();
     int x = (int)(where & 0xffff) - cursor_hot_x * scale, y = (int)(where >> 16) - cursor_hot_y * scale;
@@ -2615,8 +2616,8 @@ static NSString *const screen_shaders = @"#include <metal_stdlib>\n"
         [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
         const uint8_t *page = hv_pvg_lite_display_page(lite);
         uint32_t where = page ? __atomic_load_n((const uint32_t *)(page + 0xe00), __ATOMIC_ACQUIRE) : 0xffffffff;
-        if (ctex && where != 0xffffffff && (shown || page[0xe04])) {
-            const float scale = cursor_scale();
+        if (ctex && !atomic_load_explicit(&hv_cursor_hidden, memory_order_relaxed) && where != 0xffffffff && (shown || page[0xe04])) {
+            const float scale = 0.9f * cursor_scale();
             float x = (float)(where & 0xffff) - hx * scale, y = (float)(where >> 16) - hy * scale;
             float cw = cw0 * scale, ch = ch0 * scale;
             float r[4] = {x / W * 2 - 1, 1 - (y + ch) / H * 2, cw / W * 2, ch / H * 2};
@@ -2941,6 +2942,7 @@ void hv_pvg_metal_cursor_moved(HvPvgMetal *m) {
 }
 
 void hv_pvg_metal_set_cursor_style(HvPvgMetal *m, int scale, int sharp) {
+    atomic_store_explicit(&hv_cursor_hidden, scale == 0, memory_order_relaxed);
     if (scale >= 1 && scale <= 3) atomic_store_explicit(&hv_cursor_scale_val, scale, memory_order_relaxed);
     atomic_store_explicit(&hv_cursor_sharp_val, sharp ? 1 : 0, memory_order_relaxed);
     if (!m) return;

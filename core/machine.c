@@ -23,6 +23,9 @@ static uint64_t next_instance_id;
 
 int hv_knob[HV_K_COUNT];
 static int host_thermal_pressure;
+int hv_host_hot(void) {
+    return __atomic_load_n(&host_thermal_pressure, __ATOMIC_RELAXED);
+}
 
 void hv_set_host_thermal_pressure(int high) {
     __atomic_store_n(&host_thermal_pressure, !!high, __ATOMIC_RELAXED);

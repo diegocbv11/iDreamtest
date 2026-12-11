@@ -197,7 +197,7 @@ final class Machines: ObservableObject {
                 _ = mac.ensureHardwareIdentity()
                 let os = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 mac.osName = os.isEmpty ? nil : os
-                (mac.screenWidth, mac.screenHeight) = Device.isPad ? Device.fittingScreen : Device.performanceScreen
+                (mac.screenWidth, mac.screenHeight) = mac.screen
                 all.append(mac)
                 save()
                 _ = try? MachineStorageSafety.removeManagedDirectory(item.appendingPathComponent("restore"), approvedRoot: Self.root)
@@ -1186,7 +1186,7 @@ final class Machines: ObservableObject {
             updated.externalRelativePath = nil
             updated.autoAdaptToHost = false
             if updated.screenWidth == nil || updated.screenHeight == nil {
-                (updated.screenWidth, updated.screenHeight) = Device.fittingScreen
+                (updated.screenWidth, updated.screenHeight) = updated.screen
             }
             update(updated)
             if fm.fileExists(atPath: targetDir.appendingPathComponent("disk.img").path) {
@@ -1382,7 +1382,7 @@ final class Machines: ObservableObject {
             hardwareMacAddress: info.hardwareMacAddress
         )
         _ = mac.ensureHardwareIdentity()
-        (mac.screenWidth, mac.screenHeight) = Device.isPad ? Device.fittingScreen : Device.performanceScreen
+        (mac.screenWidth, mac.screenHeight) = mac.screen
         ExternalDriveRegistry.shared.register(id: mac.id, folderURL: baseURL, relativePath: storedRelPath)
         all.append(mac)
         _ = try? MachineStorageSafety.removeManagedDirectory(

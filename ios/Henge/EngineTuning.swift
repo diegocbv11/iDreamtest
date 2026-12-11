@@ -17,6 +17,7 @@ enum EngineTuning {
         "HV_SYNC_WAIT": "2",   // park long inter-CPU waits under serious or critical host heat pressure
         "HV_FLUSH": "2",       // disk flush: F_BARRIERFSYNC, ordered but without a full fsync
         "HV_QOS": "init",      // leave interactive priority to input and presentation by default
+        "HV_SHADER_DUMP": "0", // Avoid diagnostic library writes on application launch.
         "HV_STATS": "0",       // detailed CPU/MMU profiling adds work per event; opt in via henge-env.txt
     ]
 
