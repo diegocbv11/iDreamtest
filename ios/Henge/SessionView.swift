@@ -44,7 +44,7 @@ struct SessionView: View {
     @State private var showDetails = false
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
-    @AppStorage("duo.clean") private var cleanScreen = false
+    @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
     @AppStorage("duo.cool") private var earlyCooling = false
     @State private var folded = false
     @State private var closed = false

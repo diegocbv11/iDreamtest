@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
-    @AppStorage("duo.clean") private var cleanScreen = false
+    @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
     @AppStorage("duo.cool") private var earlyCooling = false
 
     @Environment(\.locale) private var interfaceLocale

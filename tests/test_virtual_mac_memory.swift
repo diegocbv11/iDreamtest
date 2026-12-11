@@ -154,11 +154,11 @@ struct VirtualMacMemoryTests {
         EngineFixture.noFootprint = 0
         ExternalInstallStorage.freeBytes = 4 << 30
         try check(GuestMemory.prepare(mac(ramMB: 3072, automatic: false)) == 0, "Insufficient technical disk backing fails instead of lowering RAM")
-        try check(GuestMemory.lastFailure?.contains("備援檔") == true, "Disk backing failure is explicit")
+        try check(GuestMemory.lastFailure?.contains("memory backing file") == true, "Disk backing failure is explicit")
         EngineFixture.noFootprint = 1
         EngineFixture.largestMapping = 8000
         try check(GuestMemory.prepare(mac()) == 0, "Insufficient contiguous mapping fails instead of lowering RAM")
-        try check(GuestMemory.lastFailure?.contains("映射") == true, "Mapping failure is explicit")
+        try check(GuestMemory.lastFailure?.contains("contiguous memory mapping") == true, "Mapping failure is explicit")
         EngineFixture.largestMapping = 7644 + 512
         try check(GuestMemory.prepare(mac()) == 7644, "An exact fitting mapping keeps the requested RAM")
         print("Virtual Mac and guest memory: \(checks) checks passed")
