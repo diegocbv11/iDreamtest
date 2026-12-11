@@ -1,0 +1,13 @@
+name: Check iOS display APIs
+on:
+  push:
+    branches: [sdk-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: xcode-27
+    steps:
+      - run: |
+          root=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
+          grep -riE 'foldable|foldState|hingeAngle|displayPosture|foldAngle|devicePosture|halfFold|tabletop|bent|unfolded|isFolded|flexMode' "$root"/{UIKit,SwiftUI,CoreMotion,SwiftUICore}.framework/{Headers,Modules} --include='*.h' --include='arm64-apple-ios.swiftinterface' | cut -c 120-420 | head -80
