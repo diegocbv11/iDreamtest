@@ -20,6 +20,9 @@ struct SessionView: View {
     @State private var userCode = false
     @State private var blocksPerSecond: Double = 0
     @State private var framesOut: UInt64 = 0
+    @State private var accountTyping: Task<Void, Never>?
+    @State private var renewingNetwork = false
+    @State private var networkNotice = ""
     @State private var framesIn: UInt64 = 0
     @State private var log: [String] = []
     @State private var started = Date()
@@ -312,6 +315,7 @@ struct SessionView: View {
         .onChange(of: pointerNeeded) { PointerLock.set(!$0) }
         .onChange(of: scenePhase) { phase in
             let currentMac = runningMac ?? mac
+            if phase != .active { accountTyping?.cancel() }
             guard phase != .active else {
                 display.refresh()
                 InstantResume.cameBack(currentMac)
@@ -326,10 +330,10 @@ struct SessionView: View {
             if phase == .background && bootRAM > 0 { InstantResume.suspend(currentMac, ramMB: bootRAM, cpus: bootCPUs) }
         }
         .onChange(of: showDetails) { showing in
-            if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll(); sillKeyboard.releaseAll() }
+            if showing { accountTyping?.cancel(); HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll(); sillKeyboard.releaseAll() }
         }
         .onChange(of: confirmStop) { showing in
-            if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll(); sillKeyboard.releaseAll() }
+            if showing { accountTyping?.cancel(); HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll(); sillKeyboard.releaseAll() }
         }
         .onChange(of: earlyCooling) { _ in applyHostHeat(ProcessInfo.processInfo.thermalState) }
         .onChange(of: scrollSpeed) { value in HardwareMouse.shared.updateScrollSpeed(value) }
@@ -361,6 +365,7 @@ struct SessionView: View {
 
     /// When there is something of the app's to point at, iPadOS gets its own pointer back.
     private func stopForwarding() {
+        accountTyping?.cancel()
         LocationForwarder.shared.stop()
         MdnsBridge.shared.stop()
         MicForwarder.shared.unregister()
@@ -757,6 +762,45 @@ struct SessionView: View {
         }
     }
 
+    private func prepareCheck(_ check: SonomaAccount.Check) {
+        let session = henge_vm_generation()
+        accountTyping?.cancel()
+        showDetails = false
+        accountTyping = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 600_000_000)
+                for character in check.command {
+                    guard !Task.isCancelled, henge_vm_state() == 1, henge_vm_generation() == session,
+                          scenePhase == .active, !showDetails, !confirmStop else { return }
+                    Keys.type(character)
+                    try await Task.sleep(nanoseconds: 25_000_000)
+                }
+            } catch { return }
+        }
+    }
+
+    private var accountSection: some View {
+        Section("Conta Apple · Sonoma") {
+            Button("Renovar rede do Mac") { renewingNetwork = true }
+                .confirmationDialog("Interromper as conexões do Mac por alguns segundos?", isPresented: $renewingNetwork) {
+                    Button("Renovar conexão") {
+                        networkNotice = henge_vm_renew_network() == 1
+                            ? "Renovação solicitada. Aguarde a rede voltar e tente entrar nos Ajustes do Sistema."
+                            : "O Mac está indisponível. Tente novamente quando o sistema estiver ativo."
+                    }
+                }
+            if !networkNotice.isEmpty {
+                Text(networkNotice).font(.footnote).foregroundStyle(.secondary)
+            }
+            Text("Verificação opcional no Terminal do Mac. Use o teclado americano, abra uma linha vazia e toque em uma opção. Confira o comando completo antes de pressionar Return.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Button("Digitar teste de hora e HTTPS") { prepareCheck(.connection) }
+            Button("Digitar filtro de erros dos últimos 3 minutos") { prepareCheck(.errors) }
+            Text("O primeiro teste consulta páginas públicas da Apple. Uma resposta HTTPS não confirma o login. O filtro exibe apenas códigos disponíveis no Terminal. Nenhum teste solicita senha ou altera a conta.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     private var details: some View {
         NavigationStack {
             List {
@@ -780,6 +824,9 @@ struct SessionView: View {
                             InstantResume.forceStop(currentMac)
                         }
                     }
+                }
+                if state == 1 && SonomaAccount.available(os: (runningMac ?? mac).osName) {
+                    accountSection
                 }
                 Section(L10n.text("Memory Status")) {
                     MemoryStatusView(ramMB: requestedRAMMB)
@@ -888,6 +935,8 @@ struct SessionView: View {
         blocksPerSecond = 0
         framesOut = 0
         framesIn = 0
+        networkNotice = ""
+        renewingNetwork = false
         zoomed = false
         controlsHidden = false
         keyboard = .none
@@ -944,7 +993,7 @@ struct SessionView: View {
         )
         HengeLog.log(
             "session",
-            "Hardware identity: \(configuredMac.resolvedProductName) (\(configuredMac.resolvedModelID), \(configuredMac.resolvedBoardID), \(configuredMac.resolvedChipName)), SN \(configuredMac.resolvedSerial), MLB \(configuredMac.resolvedMLB), MAC \(configuredMac.resolvedMacAddress)"
+            "Model: \(configuredMac.resolvedModelID)"
         )
         let activeCPUs = configuredMac.effectiveCPUs
         if activeCPUs != configuredMac.configuredCPUs {

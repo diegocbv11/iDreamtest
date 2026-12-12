@@ -367,8 +367,10 @@ static void transmit(void *opaque, const uint8_t *frame, uint32_t len) {
 
 void hv_net_poll(void) {
     if (!net) return;
-    if (__atomic_load_n(&to_guest.head, __ATOMIC_RELAXED) == __atomic_load_n(&to_guest.tail, __ATOMIC_ACQUIRE)) return;
-    for (;;) {
+    /* Only process frames already queued at tick entry. A steady stream must
+       not hold the board lock forever and starve input, timers or display. */
+    uint32_t tail = __atomic_load_n(&to_guest.tail, __ATOMIC_ACQUIRE);
+    while (to_guest.head != tail) {
         pthread_mutex_lock(&to_guest.mu);
         Frame f = {0, NULL};
         if (to_guest.head != to_guest.tail) f = to_guest.f[to_guest.head % QUEUE];
@@ -393,8 +395,11 @@ int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
     pthread_mutex_init(&to_host.mu, NULL);
     queues_initialized = 1;
     if (pipe(wake_pipe) != 0) { hv_net_detach(); return -1; }
-    fcntl(wake_pipe[0], F_SETFL, O_NONBLOCK);
-    fcntl(wake_pipe[1], F_SETFL, O_NONBLOCK);
+    if (fcntl(wake_pipe[0], F_SETFL, O_NONBLOCK) < 0 ||
+        fcntl(wake_pipe[1], F_SETFL, O_NONBLOCK) < 0) {
+        hv_net_detach();
+        return -1;
+    }
     SlirpConfig cfg;
     memset(&cfg, 0, sizeof cfg);
     cfg.version = 6; /* below 6 it calls the old register_poll_fd, which we leave unset */

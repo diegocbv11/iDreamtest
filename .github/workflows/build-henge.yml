@@ -53,6 +53,8 @@ jobs:
           clang -fobjc-arc -framework Foundation -Idevices tests/test_shared_planes.m -o "$RUNNER_TEMP/planes"
           "$RUNNER_TEMP/planes"
           cc tests/test_presentation_rate.c -o /tmp/test_rate && /tmp/test_rate
+          swiftc ios/Henge/SonomaAccount.swift tests/test_sonoma_account.swift -o "$RUNNER_TEMP/sonoma"
+          "$RUNNER_TEMP/sonoma"
           make test-sill-controls build/test_virtual_mac_memory
           build/test_virtual_mac_memory
           make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs

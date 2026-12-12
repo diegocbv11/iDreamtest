@@ -388,6 +388,10 @@ long henge_vm_balloon(long target_mb) {
 
 int henge_vm_renew_network(void) {
     if (!lock_running()) return 0;
+    if (!hv_vm_board()->net || !hv_vm_board()->net->transmit) {
+        pthread_rwlock_unlock(&api_lock);
+        return 0;
+    }
     hv_dns_proxy_retry();
     hv_vm_link_flap();
     pthread_rwlock_unlock(&api_lock);
