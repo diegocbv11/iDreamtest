@@ -144,7 +144,7 @@ struct SillControlsTests {
             for factor in [0.2, 0.6, 1.0] {
                 let flick = scrollTravel(mode, 2, factor, endY: 10)
                 let regular = scrollTravel(mode, 2, factor)
-                expect(flick > 0 && flick <= regular + 2, "High speed flick stays bounded")
+                expect(regular > 0 && flick > regular, "Longer swipes scroll further at every slider setting")
             }
             let input = SillTouchEngine(mode: mode)
             for _ in 0..<20 {
@@ -176,7 +176,9 @@ struct SillControlsTests {
                 expect(hasClick(release.actions), "A normal tap with 9pt drift still clicks")
                 expect(input.activeFingerCount == 0, "No stuck contact")
             }
-            expect(scrollTravel(mode, 2, 1, endY: 10) <= 21, "Fast first sample capped at 20 sensor units")
+            let travel = scrollTravel(mode, 2, 1, endY: 10)
+            let expected = SillTouchEngine.sensorPoint(location: CGPoint(x: 440, y: 10), in: viewSize)
+            expect(abs(travel - (SillTouchEngine.sensorH / 2 - expected.y)) <= 1, "100% restores full displacement")
         }
         let engine = SillTouchEngine(mode: .trackpad)
         // 1-finger quick tap -> left click.

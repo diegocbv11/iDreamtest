@@ -162,7 +162,7 @@ struct SettingsView: View {
                             LabeledContent("Velocidade da rolagem", value: touchScroll.formatted(.percent.precision(.fractionLength(0))))
                             Slider(value: $touchScroll, in: 0.20...1.00, step: 0.05)
                                 .accessibilityLabel("Velocidade da rolagem")
-                            Text("Toque direto e trackpad com dois dedos. 60% é o padrão suave. Mesmo em 100%, movimentos rápidos com dois dedos são suavizados.")
+                            Text("Toque direto e trackpad com dois dedos. 60% é o padrão suave. 100% restaura a rolagem original.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
