@@ -16,6 +16,7 @@ struct Trackpad: UIViewRepresentable {
     var pointerSpeed: Double = 1.0
     var scrollSpeed: Double = 0.3
     var reverseScrolling: Bool = false
+    var scrollFactor: Double = 1
     var onToggleHud: (() -> Void)? = nil
 
     func makeUIView(context: Context) -> Surface {
@@ -32,6 +33,7 @@ struct Trackpad: UIViewRepresentable {
         view.screenRect = screenRect
         view.pointerSpeed = pointerSpeed
         view.scrollSpeed = scrollSpeed
+        view.scrollFactor = scrollFactor
         view.reverseScrolling = reverseScrolling
         view.onToggleHud = onToggleHud
         view.setTouchMode(touchMode)
@@ -53,6 +55,7 @@ struct Trackpad: UIViewRepresentable {
         var pointerSpeed: Double = 1.0
         var scrollSpeed: Double = 0.3
         var reverseScrolling: Bool = false
+        var scrollFactor: Double = 1
         var onToggleHud: (() -> Void)?
 
         private var tapsClick: Bool { VolumeClicks.inputMode == .touchscreen }
@@ -122,7 +125,8 @@ struct Trackpad: UIViewRepresentable {
                 pointerSpeed: pointerSpeed,
                 scrollSpeed: scrollSpeed,
                 reverseScrolling: reverseScrolling,
-                frameTimestamp: ts
+                frameTimestamp: ts,
+                scrollFactor: scrollFactor
             )
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }

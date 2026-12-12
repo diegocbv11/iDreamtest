@@ -92,6 +92,31 @@ final class SillTouchEngine {
     private(set) var directDragging = false
     private var directMovedPastSlop = false
     private(set) var directScrolling = false
+    static let scrollFactorKey = "duo.touchScrollFactor"
+    static let defaultScrollFactor = 0.60
+    private var scrollRemainder = CGPoint.zero
+    private var scrollOffset = CGPoint.zero
+    private var lastScrollTime: TimeInterval?
+
+    // Filter only contact translation. Keep fractional motion across samples,
+    // with no timer, delayed events or residual motion after a direction change.
+    private func scrollDelta(_ dx: CGFloat, _ dy: CGFloat, factor: Double, time: TimeInterval) -> CGPoint {
+        if factor >= 1 { return CGPoint(x: dx, y: dy) }
+        let dt = min(0.05, max(0.004, time - (lastScrollTime ?? (time - 0.012))))
+        lastScrollTime = time
+        let alpha = CGFloat(1 - exp(-dt / 0.010))
+        let gain = CGFloat(max(0.2, factor))
+        func filtered(_ delta: CGFloat, _ prior: CGFloat) -> (CGFloat, CGFloat) {
+            let input = delta * gain + (delta * prior < 0 ? 0 : prior)
+            let output = input * alpha
+            return (output, input - output)
+        }
+        let x = filtered(dx, scrollRemainder.x)
+        let y = filtered(dy, scrollRemainder.y)
+        scrollRemainder = CGPoint(x: x.1, y: y.1)
+        return CGPoint(x: x.0, y: y.0)
+    }
+
     private var wheelX: CGFloat = 0.5
     private var wheelY: CGFloat = 0.5
 
@@ -184,7 +209,8 @@ final class SillTouchEngine {
         for sample in uniqueNew {
             guard let id = freeIds.min() else { break }
             freeIds.remove(id)
-            let pt = Self.sensorPoint(location: sample.location, in: viewSize)
+            let adjusted = CGPoint(x: sample.location.x + scrollOffset.x, y: sample.location.y + scrollOffset.y)
+            let pt = Self.sensorPoint(location: adjusted, in: viewSize)
             fingers.append(
                 Finger(
                     token: sample.token,
@@ -286,7 +312,8 @@ final class SillTouchEngine {
         pointerSpeed: Double,
         scrollSpeed: Double,
         reverseScrolling: Bool,
-        frameTimestamp: TimeInterval
+        frameTimestamp: TimeInterval,
+        scrollFactor: Double = 1
     ) -> (
         actions: [SillTouchAction],
         cancelHoldTimer: Bool,
@@ -329,9 +356,18 @@ final class SillTouchEngine {
             }
 
             if trackpadHidEngaged && !threeFingerTracking {
-                for sample in samples {
-                    guard let idx = fingers.firstIndex(where: { $0.token == sample.token }), fingers[idx].hidDown else { continue }
-                    let pt = Self.sensorPoint(location: sample.location, in: viewSize)
+                let scrolling = fingers.count == 2 && scrollFactor < 1
+                if scrolling {
+                    let dx = moveDxSum / 2, dy = moveDySum / 2
+                    let delta = scrollDelta(dx, dy, factor: scrollFactor, time: frameTimestamp)
+                    scrollOffset.x += delta.x - dx
+                    scrollOffset.y += delta.y - dy
+                }
+                for idx in fingers.indices where fingers[idx].hidDown {
+                    if !scrolling && !samples.contains(where: { $0.token == fingers[idx].token }) { continue }
+                    let raw = fingers[idx].lastPoint
+                    let location = CGPoint(x: raw.x + scrollOffset.x, y: raw.y + scrollOffset.y)
+                    let pt = Self.sensorPoint(location: location, in: viewSize)
                     fingers[idx].lastSensor = pt
                     actions.append(.hidTouch(id: fingers[idx].id, phase: 1, x: pt.x, y: pt.y, tsMs: tsMs))
                     hidMoved = true
@@ -389,9 +425,11 @@ final class SillTouchEngine {
                 }
                 actions.append(.absolutePointer(x: absPt.x, y: absPt.y, buttons: 1))
             } else if directMovedPastSlop, matchedCount > 0 {
+                let delta = scrollDelta(moveDxSum / CGFloat(matchedCount), moveDySum / CGFloat(matchedCount),
+                                        factor: scrollFactor, time: frameTimestamp)
                 appendSyntheticScrollMove(
-                    dx: moveDxSum / CGFloat(matchedCount),
-                    dy: moveDySum / CGFloat(matchedCount),
+                    dx: delta.x,
+                    dy: delta.y,
                     scrollSpeed: scrollSpeed,
                     reverseScrolling: reverseScrolling,
                     tsMs: tsMs,
@@ -406,9 +444,11 @@ final class SillTouchEngine {
             )
             directLastAbs = Self.absolutePoint(location: mid, in: screenRect, fallbackSize: viewSize)
             if directMovedPastSlop {
+                let delta = scrollDelta(moveDxSum / CGFloat(matchedCount), moveDySum / CGFloat(matchedCount),
+                                        factor: scrollFactor, time: frameTimestamp)
                 appendSyntheticScrollMove(
-                    dx: moveDxSum / CGFloat(matchedCount),
-                    dy: moveDySum / CGFloat(matchedCount),
+                    dx: delta.x,
+                    dy: delta.y,
                     scrollSpeed: scrollSpeed,
                     reverseScrolling: reverseScrolling,
                     tsMs: tsMs,
@@ -633,6 +673,9 @@ final class SillTouchEngine {
     }
 
     private func resetGestureState(now: TimeInterval) {
+        scrollRemainder = .zero
+        scrollOffset = .zero
+        lastScrollTime = nil
         gestureStart = now
         travelled = 0
         mostFingers = 0

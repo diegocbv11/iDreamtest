@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @AppStorage(SillTouchEngine.scrollFactorKey) private var touchScroll = SillTouchEngine.defaultScrollFactor
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
@@ -156,6 +157,13 @@ struct SettingsView: View {
                     Section("iPhone Duo · Experimental") {
                         if #available(iOS 27.1, *) {
                             Toggle("Modo de mesa ao dobrar", isOn: $tableMode)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            LabeledContent("Velocidade da rolagem", value: touchScroll.formatted(.percent.precision(.fractionLength(0))))
+                            Slider(value: $touchScroll, in: 0.20...1.00, step: 0.05)
+                                .accessibilityLabel("Velocidade da rolagem")
+                            Text("Toque direto e trackpad com dois dedos. 60% é o padrão suave. 100% restaura a rolagem original.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                         Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
                         Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)

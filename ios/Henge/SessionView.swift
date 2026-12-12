@@ -42,6 +42,7 @@ struct SessionView: View {
     @StateObject private var sillKeyboard = SillKeyboardController()
     @State private var zoomed = false
     @State private var showDetails = false
+    @AppStorage(SillTouchEngine.scrollFactorKey) private var touchScroll = SillTouchEngine.defaultScrollFactor
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
@@ -172,6 +173,7 @@ struct SessionView: View {
                         pointerSpeed: mouseSpeed,
                         scrollSpeed: scrollSpeed,
                         reverseScrolling: reverseScrolling,
+                        scrollFactor: Device.isPad ? 1 : touchScroll,
                         onToggleHud: toggleControlsFromGesture
                     )
                     .frame(width: layout.touch.width, height: layout.touch.height)
@@ -500,6 +502,7 @@ struct SessionView: View {
                     pointerSpeed: mouseSpeed,
                     scrollSpeed: scrollSpeed,
                     reverseScrolling: reverseScrolling,
+                    scrollFactor: Device.isPad ? 1 : touchScroll,
                     onToggleHud: toggleControlsFromGesture
                 )
                 if compact {

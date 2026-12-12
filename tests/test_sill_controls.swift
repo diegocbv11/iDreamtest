@@ -101,6 +101,31 @@ struct SillControlsTests {
         expect(clampedLow.x == 0 && clampedLow.y == 0, "Sensor low bounds clamp to 0")
         expect(clampedHigh.x == SillTouchEngine.sensorW && clampedHigh.y == SillTouchEngine.sensorH, "Sensor high bounds clamp")
 
+        func scrollTravel(_ mode: TrackpadTouchMode, _ count: Int, _ factor: Double) -> Int32 {
+            let input = SillTouchEngine(mode: mode)
+            func contacts(_ y: CGFloat) -> [SillTouchSample] {
+                (0..<count).map { index in
+                    let x = 440 + CGFloat(index) * 80
+                    return SillTouchSample(token: index, location: CGPoint(x: x, y: y),
+                                           previousLocation: CGPoint(x: x, y: 350), timestamp: 1.0)
+                }
+            }
+            _ = input.touchesBegan(contacts(350), viewSize: viewSize, tapsClick: true, now: 1)
+            let result = input.touchesMoved(contacts(310), viewSize: viewSize, tapsClick: true,
+                pointerSpeed: 1, scrollSpeed: 0.3, reverseScrolling: false, frameTimestamp: 1.02, scrollFactor: factor)
+            for action in result.actions {
+                if case let .hidTouch(_, 1, _, y, _) = action { return abs(y - Int32(SillTouchEngine.sensorH / 2)) }
+            }
+            return 0
+        }
+        for mode in [TrackpadTouchMode.directPointer, .trackpad] {
+            let count = mode == .directPointer ? 1 : 2
+            let slow = scrollTravel(mode, count, 0.2)
+            let normal = scrollTravel(mode, count, 0.6)
+            let original = scrollTravel(mode, count, 1)
+            expect(slow > 0 && slow < normal && normal < original, "Scroll speed increases with slider")
+        }
+        expect(scrollTravel(.trackpad, 1, 0.2) == scrollTravel(.trackpad, 1, 1), "Pointer speed stays independent")
         let engine = SillTouchEngine(mode: .trackpad)
         // 1-finger quick tap -> left click.
         let b1 = engine.touchesBegan(
