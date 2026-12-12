@@ -1,7 +1,37 @@
 #pragma once
 
-/* Selected display rate is independent of temporary iOS thermal pressure. */
-static inline unsigned hv_present_hz(unsigned hz, int pressure) {
-    unsigned limit = pressure >= 3 ? 15 : pressure == 2 ? 24 : pressure == 1 ? 60 : hz;
-    return hz < limit ? hz : limit;
+/* Owned by the serial presenter. No periodic timer while the display is idle. */
+typedef struct {
+    double hz, updated, serious_since;
+    int serious;
+} HvPresentationRate;
+
+static inline double hv_present_hz(HvPresentationRate *rate, unsigned selected,
+                                   int pressure, double now) {
+    if (!rate->hz) rate->hz = selected;
+    if (pressure >= 2 && !rate->serious) rate->serious_since = now;
+    rate->serious = pressure >= 2;
+
+    double target = selected;
+    if (pressure >= 3) {
+        target = 20;
+    } else if (pressure == 2 && now - rate->serious_since >= 10) {
+        target = selected <= 30 ? 24 : 40;
+    } else if (pressure >= 1) {
+        target = 60;
+    }
+    if (target > selected) target = selected;
+
+    // Limit changes even after a long pause. Recover more slowly to avoid
+    // repeatedly surging back to full speed around the thermal threshold.
+    double dt = now - rate->updated;
+    rate->updated = now;
+    if (dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+    double down = (pressure >= 3 ? 120 : 24) * dt;
+    double up = 12 * dt;
+    if (rate->hz > target + down) rate->hz -= down;
+    else if (rate->hz < target - up) rate->hz += up;
+    else rate->hz = target;
+    return rate->hz;
 }

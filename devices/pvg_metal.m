@@ -220,6 +220,7 @@ enum { OBJ_BUFFER = 1, OBJ_TEXTURE = 2, OBJ_FUNCTION = 6, OBJ_SERIALIZED = 7, OB
     os_unfair_lock screen_lock; /* what to show, and the pointer as the presenter reads it */
     id<MTLTexture> screen_tex;
     unsigned selected_hz;
+    HvPresentationRate presentation_rate;
     double last_present_start;
     BOOL screen_half, screen_dirty, presenter_running;
     BOOL drawable_retry_pending;
@@ -2567,9 +2568,9 @@ static NSString *const screen_shaders = @"#include <metal_stdlib>\n"
         // Keep one pending presenter and take the latest texture after the delay.
         // Never block the guest worker or wake for an unchanged screen.
         double start = now_seconds();
-        unsigned hz = hv_present_hz(selected_hz, hv_host_heat_level());
+        double hz = hv_present_hz(&presentation_rate, selected_hz, hv_host_heat_level(), start);
         double delay = last_present_start + 1.0 / hz - start;
-        if (hz < 120 && delay > 0) {
+        if (hz < 120 && delay > 0.0001) {
             os_unfair_lock_unlock(&screen_lock);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            presenter, ^{ [self presentLoop]; });
