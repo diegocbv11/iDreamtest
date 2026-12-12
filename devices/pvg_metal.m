@@ -75,6 +75,7 @@ static BOOL cursor_sharp(void) {
 
 #include "pvg_lite.h"
 #include "pvg_page_runs.h"
+#include "pvg_shared_planes.h"
 #include "pvg_command_copy.h"
 #define HV_PVG_DEFINE_OBJECT_TABLE
 #include "pvg_object_table.h"
@@ -173,9 +174,7 @@ enum { OBJ_BUFFER = 1, OBJ_TEXTURE = 2, OBJ_FUNCTION = 6, OBJ_SERIALIZED = 7, OB
     /* Multi-plane surfaces' host IOSurfaces by the guest memory they stand for: each process maps a surface
        under its own mapping id, and what one draws (macOS 27's WebKit draws pages into b3a8 tiles in its GPU
        process) has to be what another reads (WindowServer). */
-    NSMutableDictionary<NSString *, id> *planar;
-    NSMutableDictionary<NSString *, NSNumber *> *planar_uses; /* mappings using each: the entry goes with the last one */
-    NSMutableDictionary<NSString *, NSMutableData *> *planar_hashes; /* and what its planes held when last copied */
+    HvPlaneTable *planar;
     NSMutableSet<NSString *> *complaints;
     uint64_t execs, draws, failed, heap_bytes, synced, remaps;
     /* Work the GPU has not finished. Stamps are given back in the order they came: the
@@ -913,16 +912,19 @@ static void sync_iosurface(HvObject *s) {
     uint64_t *have = s->shared_hashes ? (uint64_t *)s->shared_hashes.mutableBytes : s->plane_hash;
     if (by_plane) {
         for (uint32_t i = 0; i < s->plane_count && i < 4; i++) {
-            hashes[i] = hash_bytes(from + s->plane_from[i], plane_bytes(s, i));
+            uint64_t length = plane_bytes(s, i);
+            if (!length) continue;
+            hashes[i] = hash_bytes(from + s->plane_from[i], length);
             if (hashes[i] != have[i]) changed |= 1u << i;
         }
         if (!changed) return;
     } else {
         uint64_t hash = guest_hash(s);
         if (hash == s->content_hash) return;
-        s->content_hash = hash;
+        hashes[0] = hash;
     }
-    IOSurfaceLock(s->iosurface, 0, NULL);
+    if (IOSurfaceLock(s->iosurface, 0, NULL) != KERN_SUCCESS) return;
+    uint32_t copied = 0;
     /* HV_PVG_HOST_DUMP=prefix (debugging): the host surface as it is just before the guest's pixels go over it,
        for the first few multi-plane surfaces, with its layout in a .txt beside it: did the GPU draw something here
        that this copy throws away? */
@@ -952,21 +954,31 @@ static void sync_iosurface(HvObject *s) {
            requested. Copy each changed video plane through its actual host layout. */
         for (uint32_t i = 0; i < s->plane_count && i < 4; i++) {
             if (!(changed & 1u << i)) continue;
-            have[i] = hashes[i];
             uint8_t *dst = IOSurfaceGetBaseAddressOfPlane(s->iosurface, i);
             size_t dst_row = IOSurfaceGetBytesPerRowOfPlane(s->iosurface, i);
             size_t rows = MIN((size_t)s->plane_h[i], IOSurfaceGetHeightOfPlane(s->iosurface, i));
             uint64_t src_row = s->plane_row[i], src_off = s->plane_from[i];
-            if (!dst || !src_row || src_off > s->alloc || rows > (s->alloc - src_off) / src_row) continue;
+            if (!dst || !dst_row || !rows || !src_row || src_off > s->alloc || rows > (s->alloc - src_off) / src_row) continue;
             size_t bytes = MIN((size_t)src_row, dst_row);
             for (size_t y = 0; y < rows; y++)
                 memcpy(dst + y * dst_row, from + src_off + y * src_row, bytes);
+            copied |= 1u << i;
         }
     } else {
         uint8_t *base = IOSurfaceGetBaseAddress(s->iosurface);
-        memcpy(base, from, MIN(s->alloc, IOSurfaceGetAllocSize(s->iosurface)));
+        size_t bytes = MIN(s->alloc, IOSurfaceGetAllocSize(s->iosurface));
+        if (base && bytes) {
+            memcpy(base, from, bytes);
+            copied = 1;
+        }
     }
-    IOSurfaceUnlock(s->iosurface, 0, NULL);
+    if (IOSurfaceUnlock(s->iosurface, 0, NULL) != KERN_SUCCESS) return;
+    if (by_plane) {
+        for (uint32_t i = 0; i < 4; i++)
+            if (copied & (1u << i)) have[i] = hashes[i];
+    } else if (copied) {
+        s->content_hash = hashes[0];
+    }
     static const char *dump;
     static int dump_checked, dumped;
     if (!dump_checked) { dump_checked = 1; dump = getenv("HV_PVG_SURFACE_DUMP"); }
@@ -1058,28 +1070,18 @@ static void sync_iosurface(HvObject *s) {
            the hashes it shares: a video decoder's process writes frames with the CPU and never uses the GPU, so
            nothing had copied them, and the first process to draw with one (the wallpaper's lock-screen image
            during Setup) read an empty frame: solid green. */
-        NSString *pk = [NSString stringWithFormat:@"%x/%08x/%llux%llu/%llu", pages[0] & ~1u, surface->fourcc,
+        NSString *pk = [NSString stringWithFormat:@"%x/%x/%08x/%llux%llu/%llu", pages[0] & ~1u, first, surface->fourcc,
                         (unsigned long long)sw, (unsigned long long)sh, (unsigned long long)alloc];
-        id shared = planar[pk];
-        if (shared && made) {
-            CFRelease(made);
-            surface->iosurface = (IOSurfaceRef)CFRetain((__bridge CFTypeRef)shared);
-            surface->content_hash = guest_hash(surface);
-            surface->shared_hashes = planar_hashes[pk];
+        HvSharedPlanes *entry = made ? hv_planes_acquire(planar, pk, (__bridge id)made) : nil;
+        if (entry) {
+            surface->shared_hashes = entry->hashes;
             surface->planar_key = pk;
-            planar_uses[pk] = @(planar_uses[pk].unsignedIntValue + 1);
-            static int told;
-            if (told++ < 8) fprintf(stderr, "hengevm: pvg-metal: surface %llu shares the host surface of the same guest memory (%s)\n", mapping, pk.UTF8String);
+        }
+        if (entry && entry->users > 1) {
+            CFRelease(made);
+            surface->iosurface = (IOSurfaceRef)CFRetain((__bridge CFTypeRef)entry->image);
         } else {
             surface->iosurface = made;
-            if (made) {
-                if (planar.count >= 512) [planar removeAllObjects], [planar_uses removeAllObjects], [planar_hashes removeAllObjects]; /* old ones only lose their sharing */
-                planar[pk] = (__bridge id)made;
-                planar_uses[pk] = @1;
-                surface->shared_hashes = [NSMutableData dataWithLength:sizeof surface->plane_hash];
-                planar_hashes[pk] = surface->shared_hashes;
-                surface->planar_key = pk;
-            }
             if (!surface->iosurface) {
                 NSMutableString *m = [NSMutableString stringWithFormat:@"surface %llu: no IOSurface for its planes (alloc %llu):", mapping, alloc];
                 for (int i = 0; i < 96; i++) [m appendFormat:@" %08x", ((const uint32_t *)desc)[i]];
@@ -1093,6 +1095,17 @@ static void sync_iosurface(HvObject *s) {
     return surface;
 }
 
+- (void)forgetSurface:(uint64_t)mapping {
+    NSNumber *key = @(mapping);
+    HvObject *s = surfaces[key];
+    if (s && s->planar_key) {
+        hv_planes_release(planar, s->planar_key, (__bridge id)s->iosurface);
+        s->planar_key = nil;
+    }
+    [surfaces removeObjectForKey:key];
+    [mapped_textures removeObjectForKey:key];
+}
+
 /* The surface under a mapping id as the guest describes it now. macOS 14's driver reuses ids for new surfaces
    without saying the old one went: a different description under the same id is a new surface (a 1920x48 BGRA
    strip, then the 1920x1080 half-float screen). */
@@ -1101,7 +1114,7 @@ static void sync_iosurface(HvObject *s) {
     if (surface && hv_pvg_lite_old_driver(lite)) {
         const uint8_t *now = hv_pvg_lite_surface(lite, (uint32_t)mapping);
         if (now && (now[0] | now[0x10]) && memcmp(surface->described, now, sizeof surface->described)) {
-            [surfaces removeObjectForKey:@(mapping)];
+            [self forgetSurface:mapping];
             surface = nil;
         }
     }
@@ -2792,8 +2805,6 @@ HvPvgMetal *hv_pvg_metal_create(HvPvgLite *lite) {
         r->mapped_textures = [NSMutableDictionary new];
         r->surfaces = [NSMutableDictionary new];
         r->planar = [NSMutableDictionary new];
-        r->planar_uses = [NSMutableDictionary new];
-        r->planar_hashes = [NSMutableDictionary new];
         r->complaints = [NSMutableSet new];
         r->shot = getenv("HV_PVG_SHOT");
         cp_start(r);
@@ -2978,24 +2989,7 @@ void hv_pvg_metal_set_cursor_style(HvPvgMetal *m, int scale, int sharp) {
 void hv_pvg_metal_unmap(HvPvgMetal *m, uint32_t mapping) {
     HvReplay *r = (__bridge HvReplay *)m;
     dispatch_async(r->worker, ^{
-        /* The last mapping of a shared multi-plane surface takes its table entry along: the entry holds the host
-           IOSurface (4K video frames are 27-65 MB of Henge's own memory), and the guest reuses its memory for others. */
-        HvObject *s = r->surfaces[@(mapping)];
-        NSString *pk = s ? s->planar_key : nil;
-        if (pk) {
-            s->planar_key = nil;
-            if ((__bridge IOSurfaceRef)r->planar[pk] == s->iosurface) { /* still this one's entry (the table may have been emptied since) */
-                unsigned uses = r->planar_uses[pk].unsignedIntValue;
-                if (uses > 1) r->planar_uses[pk] = @(uses - 1);
-                else {
-                    [r->planar removeObjectForKey:pk];
-                    [r->planar_uses removeObjectForKey:pk];
-                    [r->planar_hashes removeObjectForKey:pk];
-                }
-            }
-        }
-        [r->surfaces removeObjectForKey:@(mapping)];
-        [r->mapped_textures removeObjectForKey:@(mapping)];
+        [r forgetSurface:mapping];
     });
 }
 
