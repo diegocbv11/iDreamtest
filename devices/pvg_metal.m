@@ -2812,6 +2812,8 @@ HvPvgMetal *hv_pvg_metal_create(HvPvgLite *lite) {
         HvReplay *r = [HvReplay new];
         r->lite = lite;
         r->selected_hz = hv_pvg_lite_refresh_hz(lite);
+        const char *lock120 = getenv("HV_LOCK_120");
+        r->presentation_rate.lock120 = lock120 && !strcmp(lock120, "1");
         r->completions = dispatch_group_create();
         r->device = dev;
         r->queue = [dev newCommandQueueWithMaxCommandBufferCount:64];

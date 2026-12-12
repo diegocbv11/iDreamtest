@@ -4,6 +4,7 @@ import Foundation
 /// then Documents/henge-env.txt (KEY=VALUE per line, # comments; {Documents} in a value is that folder) overrides them all.
 /// Applied at launch and again before each Mac starts, so changes need no relaunch.
 enum EngineTuning {
+    static let lock120Key = "duo.lock120"
     static let refreshKey = "henge.perf.hz"
     static let superblocksKey = "henge.perf.superblocks"
     static let wfiSpinKey = "henge.perf.wfiSpin"
@@ -30,7 +31,8 @@ enum EngineTuning {
 #else
         env["HV_COMPACT_JIT_METADATA"] = d.bool(forKey: compactJitMetadataKey) ? "1" : "0"
 #endif
-        let requested = (d.object(forKey: refreshKey) as? Int) ?? Device.maxDisplayRefreshHz
+        let locked = d.bool(forKey: lock120Key) && Device.maxDisplayRefreshHz >= 120
+        let requested = locked ? 120 : (d.object(forKey: refreshKey) as? Int) ?? Device.maxDisplayRefreshHz
         env["HV_HZ"] = String(requested)
         if (d.object(forKey: superblocksKey) as? Bool) ?? true { env["HV_SUPERBLOCKS"] = "1" } else { unsetenv("HV_SUPERBLOCKS") }
 #if os(iOS)
@@ -61,7 +63,8 @@ enum EngineTuning {
         }
         // Apply the display limit after file overrides too.
         let hz = Int(env["HV_HZ"] ?? "") ?? 60
-        env["HV_HZ"] = String(min([30, 60, 120].contains(hz) ? hz : 60, Device.maxDisplayRefreshHz))
+        env["HV_LOCK_120"] = locked ? "1" : "0"
+        env["HV_HZ"] = locked ? "120" : String(min([30, 60, 120].contains(hz) ? hz : 60, Device.maxDisplayRefreshHz))
         for (k, v) in env.sorted(by: { $0.key < $1.key }) {
             setenv(k, v, 1)
             HengeLog.log("tuning", "\(k)=\(v)")

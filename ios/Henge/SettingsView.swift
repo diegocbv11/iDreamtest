@@ -6,6 +6,8 @@ struct SettingsView: View {
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
+    @AppStorage(EngineTuning.lock120Key) private var lock120 = false
+    private var locked120: Bool { lock120 && Device.maxDisplayRefreshHz >= 120 }
     @AppStorage("duo.cool") private var earlyCooling = false
 
     @Environment(\.locale) private var interfaceLocale
@@ -167,18 +169,24 @@ struct SettingsView: View {
                         }
                         Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
                         Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)
+                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Toggle("Travar em 120 Hz", isOn: $lock120)
+                            .disabled(Device.maxDisplayRefreshHz < 120)
                         Toggle("Reduzir atividade ao começar a aquecer", isOn: $earlyCooling)
-                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra. A redução é gradual. O limite de 60 fps começa no estado sério ou antes com a opção acima. Após 10 s em estado sério, cai para 40 fps (24 no modo de 30 Hz). No estado crítico, o limite é 20 fps.")
+                            .disabled(locked120)
+                        Text(locked120 ? "Na próxima inicialização, o iDream solicitará 120 Hz em todos os Macs. Só limitará a 20 fps em estado crítico. Pode aumentar o aquecimento e o consumo. O iOS pode reduzir a taxa." : "A redução é gradual. O limite de 60 fps começa no estado sério ou antes com a opção acima. Após 10 s em estado sério, cai para 40 fps (24 no modo de 30 Hz). No estado crítico, o limite é 20 fps.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Section(L10n.text("Performance & Engine Tuning")) {
-                    Picker(L10n.text("Display Refresh Rate"), selection: $refreshRate) {
+                    Picker(L10n.text("Display Refresh Rate"), selection: locked120 ? Binding<Int>.constant(120) : $refreshRate) {
                         Text("30 Hz").tag(30)
                         Text("60 Hz").tag(60)
                         Text("120 Hz").tag(120)
                     }
                     .pickerStyle(.segmented)
+                    .disabled(locked120)
                     Toggle(L10n.text("Boost Virtual CPU Scheduling Priority"), isOn: $pCoreQos)
                     Toggle(L10n.text("Faster Virtual Disk Writes"), isOn: $fastFlush)
                     Toggle(L10n.text("Faster Idle Wakeup (Slightly Higher Power Use)"), isOn: $wfiSpin)

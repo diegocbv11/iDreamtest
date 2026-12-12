@@ -3,11 +3,12 @@
 /* Owned by the serial presenter. No periodic timer while the display is idle. */
 typedef struct {
     double hz, updated, serious_since;
-    int serious;
+    int serious, lock120;
 } HvPresentationRate;
 
 static inline double hv_present_hz(HvPresentationRate *rate, unsigned selected,
                                    int pressure, double now) {
+    if (rate->lock120 && selected == 120) return pressure >= 3 ? 20 : 120;
     if (!rate->hz) rate->hz = selected;
     if (pressure >= 2 && !rate->serious) rate->serious_since = now;
     rate->serious = pressure >= 2;

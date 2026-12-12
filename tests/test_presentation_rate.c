@@ -2,6 +2,14 @@
 #include <assert.h>
 
 int main(void) {
+    HvPresentationRate locked = {.lock120 = 1};
+    assert(hv_present_hz(&locked, 120, 0, 0) == 120);
+    assert(hv_present_hz(&locked, 120, 1, 1) == 120);
+    assert(hv_present_hz(&locked, 120, 2, 2) == 120);
+    assert(hv_present_hz(&locked, 120, 2, 600) == 120);
+    assert(hv_present_hz(&locked, 120, 3, 601) == 20);
+    assert(hv_present_hz(&locked, 120, 2, 602) == 120);
+    assert(hv_present_hz(&locked, 60, 0, 603) == 60);
     for (unsigned hz = 30; hz <= 120; hz *= 2) {
         HvPresentationRate r = {0};
         double last = hv_present_hz(&r, hz, 0, 2);
