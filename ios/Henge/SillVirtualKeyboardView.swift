@@ -14,9 +14,9 @@ final class SillKeyboardController: ObservableObject {
     var displaysUppercaseLetters: Bool { machine.displaysUppercaseLetters }
 
     private func sync() {
-        if activeModifiers != machine.activeModifiers { activeModifiers = machine.activeModifiers }
-        if pressedKeys != machine.pressedKeys { pressedKeys = machine.pressedKeys }
-        if capsLockOn != machine.capsLockOn { capsLockOn = machine.capsLockOn }
+        activeModifiers = machine.activeModifiers
+        pressedKeys = machine.pressedKeys
+        capsLockOn = machine.capsLockOn
     }
 
     func toggleModifier(_ code: UInt16) {
@@ -584,18 +584,6 @@ private struct AppleFloatingKeycap: View {
     let reduceMotion: Bool
 
     @State private var isTouchDown = false
-    @GestureState private var contactActive = false
-
-    private func liftKey() {
-        guard isTouchDown else { return }
-        isTouchDown = false
-        switch spec.kind {
-        case .standard, .function, .accent:
-            controller.releaseKey(spec.code)
-        case .capsLock, .modifier:
-            break
-        }
-    }
 
     private var isActiveModifier: Bool {
         controller.activeModifiers.contains(spec.code)
@@ -647,7 +635,6 @@ private struct AppleFloatingKeycap: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
-                .updating($contactActive) { _, active, _ in active = true }
                 .onChanged { _ in
                     guard !isTouchDown else { return }
                     isTouchDown = true
@@ -661,10 +648,16 @@ private struct AppleFloatingKeycap: View {
                         controller.pressKey(spec.code)
                     }
                 }
-                .onEnded { _ in liftKey() }
+                .onEnded { _ in
+                    isTouchDown = false
+                    switch spec.kind {
+                    case .standard, .function, .accent:
+                        controller.releaseKey(spec.code)
+                    case .capsLock, .modifier:
+                        break
+                    }
+                }
         )
-        .onChange(of: contactActive) { active in if !active { liftKey() } }
-        .onDisappear { liftKey() }
         .accessibilityLabel(spec.label)
     }
 

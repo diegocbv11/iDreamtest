@@ -101,19 +101,11 @@ final class SillTouchEngine {
     // Filter only contact translation. Keep fractional motion across samples,
     // with no timer, delayed events or residual motion after a direction change.
     private func scrollDelta(_ dx: CGFloat, _ dy: CGFloat, factor: Double, time: TimeInterval) -> CGPoint {
-        let twoFingers = fingers.count == 2
-        if !twoFingers && factor >= 1 { return CGPoint(x: dx, y: dy) }
+        if factor >= 1 { return CGPoint(x: dx, y: dy) }
         let dt = min(0.05, max(0.004, time - (lastScrollTime ?? (time - 0.012))))
         lastScrollTime = time
-        let alpha = CGFloat(1 - exp(-dt / (twoFingers ? 0.018 : 0.010)))
-        var gain = CGFloat(min(1, max(0.2, factor)))
-        if twoFingers {
-            // Compress high velocities before filtering so a flick cannot leave
-            // a large backlog. Use vector magnitude to preserve diagonal motion.
-            let distance = hypot(dx, dy)
-            let limit = CGFloat(min(dt, 1.0 / 30.0) * 950)
-            if distance > 0 { gain *= tanh(distance / limit) * limit / distance }
-        }
+        let alpha = CGFloat(1 - exp(-dt / 0.010))
+        let gain = CGFloat(max(0.2, factor))
         func filtered(_ delta: CGFloat, _ prior: CGFloat) -> (CGFloat, CGFloat) {
             let input = delta * gain + (delta * prior < 0 ? 0 : prior)
             let output = input * alpha
@@ -123,6 +115,22 @@ final class SillTouchEngine {
         let y = filtered(dy, scrollRemainder.y)
         scrollRemainder = CGPoint(x: x.1, y: y.1)
         return CGPoint(x: x.0, y: y.0)
+    }
+
+    // Bound the centroid in guest sensor units, independent of trackpad size.
+    // Discard excess velocity, never queue it for later delivery.
+    private func twoFingerDelta(_ dx: CGFloat, _ dy: CGFloat, in size: CGSize,
+                                factor: Double, time: TimeInterval, multiplier: CGFloat = 1) -> CGPoint {
+        let dt = min(1.0 / 30, max(0, time - (lastScrollTime ?? (time - 1.0 / 120))))
+        guard dt > 0 else { return .zero }
+        lastScrollTime = time
+        let scale = min(CGFloat(Self.sensorW) / max(size.width, 1),
+                        CGFloat(Self.sensorH) / max(size.height, 1)) * multiplier
+        let limit = CGFloat(dt * 2400) / scale
+        let distance = hypot(dx, dy)
+        guard distance > 0 else { return .zero }
+        let gain = CGFloat(min(1, max(0.2, factor))) * tanh(distance / limit) * limit / distance
+        return CGPoint(x: dx * gain, y: dy * gain)
     }
 
     private var wheelX: CGFloat = 0.5
@@ -235,12 +243,12 @@ final class SillTouchEngine {
                 actions.append(.hidTouch(id: id, phase: 0, x: pt.x, y: pt.y, tsMs: Self.ms(sample.timestamp)))
             }
         }
+        if fingers.count == 2 && !uniqueNew.isEmpty {
+            lastScrollTime = nil
+            scrollRemainder = .zero
+        }
         mostFingers = max(mostFingers, fingers.count)
 
-        if !uniqueNew.isEmpty {
-            scrollRemainder = .zero
-            lastScrollTime = nil
-        }
         let ts = Self.ms(samples[0].timestamp)
         var armHold = false
         var cancelHold = false
@@ -350,7 +358,6 @@ final class SillTouchEngine {
             matchedCount += 1
         }
 
-        guard matchedCount > 0 else { return ([], false, false) }
         let cancelFourHold = fourFingerSuppressed && !fourFingerHoldFired && travelled >= Self.fourFingerMaxTravel
 
         if fourFingerSuppressed {
@@ -358,6 +365,14 @@ final class SillTouchEngine {
         }
 
         if mode == .trackpad {
+            if fingers.count == 2 && matchedCount > 0 {
+                // Include travel before HID engagement so small initial deltas
+                // cannot leak through as an unfiltered jump on the first frame.
+                let dx = moveDxSum / 2, dy = moveDySum / 2
+                let delta = twoFingerDelta(dx, dy, in: viewSize, factor: scrollFactor, time: frameTimestamp)
+                scrollOffset.x += delta.x - dx
+                scrollOffset.y += delta.y - dy
+            }
             let engageSlop = fingers.count >= 2 ? Self.twoFingerHidEngageSlop : Self.oneFingerHidEngageSlop
             if !trackpadHidEngaged && !threeFingerTracking && !holdingDrag && travelled >= engageSlop {
                 trackpadHidEngaged = true
@@ -370,12 +385,6 @@ final class SillTouchEngine {
 
             if trackpadHidEngaged && !threeFingerTracking {
                 let scrolling = fingers.count == 2
-                if scrolling {
-                    let dx = moveDxSum / 2, dy = moveDySum / 2
-                    let delta = scrollDelta(dx, dy, factor: scrollFactor, time: frameTimestamp)
-                    scrollOffset.x += delta.x - dx
-                    scrollOffset.y += delta.y - dy
-                }
                 for idx in fingers.indices where fingers[idx].hidDown {
                     if !scrolling && !samples.contains(where: { $0.token == fingers[idx].token }) { continue }
                     let raw = fingers[idx].lastPoint
@@ -390,7 +399,7 @@ final class SillTouchEngine {
             if hidMoved {
                 actions.append(.hidTouchFrame(tsMs: tsMs))
             }
-            let cancelHold = tapsClick && trackpadHidEngaged && !holdingDrag
+            let cancelHold = tapsClick && travelled >= Self.oneFingerTapTravel && !holdingDrag
             if threeFingerTracking && matchedCount > 0 {
                 let avgDx = moveDxSum / CGFloat(matchedCount)
                 let avgDy = moveDySum / CGFloat(matchedCount)
@@ -417,8 +426,7 @@ final class SillTouchEngine {
         }
 
         // Direct Touch Pointer mode.
-        let scrollThreshold = mostFingers == 2 ? Self.twoFingerHidEngageSlop : Self.directScrollSlop
-        if !directMovedPastSlop && travelled >= scrollThreshold {
+        if !directMovedPastSlop && travelled >= Self.directScrollSlop {
             directMovedPastSlop = true
             if doubleTapArmed && !directHeld && fingers.count == 1 && mostFingers == 1 {
                 directHeld = true
@@ -426,7 +434,7 @@ final class SillTouchEngine {
                 actions.append(.hapticLight)
             }
         }
-        let cancelHold = !directHeld && travelled >= scrollThreshold
+        let cancelHold = !directHeld && travelled >= Self.directScrollSlop
 
         if fingers.count == 1 && mostFingers == 1 {
             let pt = fingers[0].lastPoint
@@ -458,8 +466,9 @@ final class SillTouchEngine {
             )
             directLastAbs = Self.absolutePoint(location: mid, in: screenRect, fallbackSize: viewSize)
             if directMovedPastSlop {
-                let delta = scrollDelta(moveDxSum / CGFloat(matchedCount), moveDySum / CGFloat(matchedCount),
-                                        factor: scrollFactor, time: frameTimestamp)
+                let speed = CGFloat(min(max(scrollSpeed / 0.3, 0.5), 2.5))
+                let delta = twoFingerDelta(moveDxSum / 2, moveDySum / 2, in: viewSize,
+                                           factor: scrollFactor, time: frameTimestamp, multiplier: max(1, speed))
                 appendSyntheticScrollMove(
                     dx: delta.x,
                     dy: delta.y,
@@ -487,7 +496,7 @@ final class SillTouchEngine {
             doubleTapArmed = false
             return [.hapticMedium]
         }
-        guard !holdingDrag, !trackpadHidEngaged, travelled < Self.oneFingerHidEngageSlop else {
+        guard !holdingDrag, travelled < Self.oneFingerTapTravel else {
             return []
         }
         holdingDrag = true
@@ -527,10 +536,11 @@ final class SillTouchEngine {
         cancelFourFingerHoldTimer: Bool
     ) {
         let tokenSet = Set(tokens)
-        // UIKit can deliver the final displacement only at lift-off.
         for sample in finalSamples where tokenSet.contains(sample.token) {
             guard let finger = fingers.first(where: { $0.token == sample.token }) else { continue }
-            travelled += hypot(sample.location.x - finger.lastPoint.x, sample.location.y - finger.lastPoint.y)
+            // Count only a genuine missed swipe, not normal finger lift jitter.
+            let distance = hypot(sample.location.x - finger.lastPoint.x, sample.location.y - finger.lastPoint.y)
+            if distance >= 24 { travelled += distance }
         }
         var liftedContacts: [(id: Int32, x: Int32, y: Int32)] = []
         var removedAny = false
@@ -579,8 +589,8 @@ final class SillTouchEngine {
                 holdingDrag = false
                 clearTapHistory()
                 actions.append(.mouseButton(button: 0, down: false))
-            } else if tapsClick && !trackpadHidEngaged && duration < Self.tapMaxDuration {
-                if mostFingers == 1 && travelled < Self.oneFingerHidEngageSlop {
+            } else if tapsClick && duration < Self.tapMaxDuration {
+                if mostFingers == 1 && travelled < Self.oneFingerTapTravel {
                     actions.append(.mouseButton(button: 0, down: true))
                     actions.append(.mouseButton(button: 0, down: false))
                     actions.append(.hapticLight)
@@ -607,15 +617,14 @@ final class SillTouchEngine {
                     actions.append(.absolutePointer(x: directAnchorAbs.x, y: directAnchorAbs.y, buttons: 2))
                     actions.append(.absolutePointer(x: directAnchorAbs.x, y: directAnchorAbs.y, buttons: 0))
                 }
-            } else if !directMovedPastSlop && duration < Self.tapMaxDuration &&
-                        travelled < (mostFingers == 2 ? Self.twoFingerHidEngageSlop : Self.directScrollSlop) {
+            } else if !directMovedPastSlop && travelled < Self.directScrollSlop && duration < Self.tapMaxDuration {
                 if mostFingers == 1 {
                     let clickPt = doubleTapArmed ? lastTapAbs : directAnchorAbs
                     actions.append(.absolutePointer(x: clickPt.x, y: clickPt.y, buttons: 1))
                     actions.append(.absolutePointer(x: clickPt.x, y: clickPt.y, buttons: 0))
                     actions.append(.hapticLight)
                     recordTap(at: startPoint, absPt: clickPt, button: 0, now: now)
-                } else if mostFingers == 2 && travelled < Self.twoFingerTapTravel {
+                } else if mostFingers == 2 && travelled < Self.twoFingerHidEngageSlop {
                     actions.append(.absolutePointer(x: directLastAbs.x, y: directLastAbs.y, buttons: 2))
                     actions.append(.absolutePointer(x: directLastAbs.x, y: directLastAbs.y, buttons: 0))
                     actions.append(.hapticLight)

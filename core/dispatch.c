@@ -1,5 +1,4 @@
 #include "dispatch.h"
-#include "idle_wait.h"
 
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -244,7 +243,7 @@ static uint32_t wfe(HvCpu *cpu) {
     uint64_t want = cpu->excl_val[0] & (size == 8 ? ~0ull : (1ull << (8 * size)) - 1);
     /* The host's WFE wakes at its event stream (about every microsecond on the
        Mac); if it does not come back that soon (no event stream), spin instead. */
-    static _Thread_local int sleep_ok = -1;
+    static int sleep_ok = -1;
     if (sleep_ok < 0) {
         __asm__ volatile("sevl; wfe" ::: "memory"); /* clear the event register */
         uint64_t t0 = mach_absolute_time();
@@ -449,19 +448,19 @@ void hv_debug_el0_in_kernel(HvCpu *cpu, const char *what) {
     }
 }
 
-/* WFI: sleep until a pending interrupt, the next timer or the polling cap. */
+/* WFI: sleep until an interrupt is pending (masked or not) or the next timer
+   event, at most 10 ms. WFI may complete early, so the guest just runs again
+   if nothing happened. */
 static int wait_for_interrupt(HvCpu *cpu) {
     HvMachine *m = cpu->m;
     uint64_t deadline = m->tick ? m->tick(m, cpu) : 0;
     HvPerCpu *p = cpu->pc_state;
     if (p->irq_line || p->fiq_line) return 0;
     if (!m->tick) return -1; /* nothing could ever wake us */
+    uint64_t now = mach_absolute_time();
+    uint64_t wait_ticks = deadline && deadline > now ? deadline - now : 240000; /* the counter runs at 24 MHz */
+    if (wait_ticks > 240000) wait_ticks = 240000;
     uint64_t t0 = mach_absolute_time();
-    uint64_t wake_at = hv_idle_until(t0, deadline, cpu->index);
-    if (wake_at <= t0) {
-        m->tick(m, cpu);
-        return 0;
-    }
     /* Sleep until the next timer event or until a device thread has work for us. */
     hv_big_unlock(m); /* let the other CPUs run while this one sleeps */
     park(cpu);
@@ -469,16 +468,15 @@ static int wait_for_interrupt(HvCpu *cpu) {
        (a pipe, a Mach message: macOS is made of these), and waking a sleeping host
        thread takes far longer than that: watch for it a little first. HV_WFI_SPIN: microseconds. */
     int spin_us = hv_knob[HV_K_WFI_SPIN];
-    if (spin_us > 0 && !hv_host_hot()) {
-        static _Thread_local int sleep_ok = -1; /* does the host's WFE come back soon by itself? (see wfe()) */
+    if (spin_us && !hv_host_hot()) {
+        static int sleep_ok = -1; /* does the host's WFE come back soon by itself? (see wfe()) */
         if (sleep_ok < 0) {
             __asm__ volatile("sevl; wfe" ::: "memory");
             uint64_t t = mach_absolute_time();
             __asm__ volatile("wfe" ::: "memory");
             sleep_ok = mach_absolute_time() - t < 24 * 20;
         }
-        uint64_t until = t0 + (uint64_t)spin_us * 24;
-        if (until > wake_at) until = wake_at;
+        uint64_t until = mach_absolute_time() + (uint64_t)spin_us * 24;
         for (;;) {
             uint32_t v;
             __asm__ volatile("ldaxr %w0, [%1]" : "=r"(v) : "r"(&p->wake_pending) : "memory"); /* a store to it wakes the WFE */
@@ -489,9 +487,7 @@ static int wait_for_interrupt(HvCpu *cpu) {
         __asm__ volatile("clrex" ::: "memory");
     }
     pthread_mutex_lock(&p->wake_mu);
-    // Subtract time spent parking, waiting for the lock and optional spinning.
-    uint64_t wait_ticks = hv_idle_remaining(wake_at, mach_absolute_time());
-    if (!p->wake_pending && wait_ticks) {
+    if (!p->wake_pending) {
         struct timespec ts = {(time_t)(wait_ticks / 24000000), (long)(wait_ticks % 24000000) * 1000 / 24};
         pthread_cond_timedwait_relative_np(&p->wake_cv, &p->wake_mu, &ts);
     }

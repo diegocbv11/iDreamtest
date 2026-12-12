@@ -162,6 +162,22 @@ struct SillControlsTests {
             let up = input.touchesEnded([0,1], tapsClick: true, tsMs: 2040, now: 2.04)
             expect(!hasClick(up.actions), "A short scroll must not produce a right click")
         }
+        for mode in [TrackpadTouchMode.trackpad, .directPointer] {
+            for y in [CGFloat(10), 350, 680] {
+                let input = SillTouchEngine(mode: mode)
+                let start = CGPoint(x: 440, y: y)
+                let end = CGPoint(x: 440, y: y + 9)
+                let down = SillTouchSample(token: 1, location: start, previousLocation: start, timestamp: 1)
+                let move = SillTouchSample(token: 1, location: end, previousLocation: start, timestamp: 1.03)
+                _ = input.touchesBegan([down], viewSize: viewSize, tapsClick: true, now: 1)
+                _ = input.touchesMoved([move], viewSize: viewSize, tapsClick: true, pointerSpeed: 1,
+                    scrollSpeed: 0.3, reverseScrolling: false, frameTimestamp: 1.03)
+                let release = input.touchesEnded([1], finalSamples: [move], tapsClick: true, tsMs: 1080, now: 1.08)
+                expect(hasClick(release.actions), "A normal tap with 9pt drift still clicks")
+                expect(input.activeFingerCount == 0, "No stuck contact")
+            }
+            expect(scrollTravel(mode, 2, 1, endY: 10) <= 21, "Fast first sample capped at 20 sensor units")
+        }
         let engine = SillTouchEngine(mode: .trackpad)
         // 1-finger quick tap -> left click.
         let b1 = engine.touchesBegan(

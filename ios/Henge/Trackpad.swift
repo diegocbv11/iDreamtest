@@ -73,7 +73,6 @@ struct Trackpad: UIViewRepresentable {
         required init?(coder: NSCoder) { fatalError("made in code") }
 
         func setTouchMode(_ mode: TrackpadTouchMode) {
-            if engine.mode != mode { flushPendingClickRelease() }
             let result = engine.switchMode(to: mode, tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime))
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
@@ -139,20 +138,10 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-            cancelInput()
-        }
-
-        override func willMove(toWindow newWindow: UIWindow?) {
-            if newWindow == nil { cancelInput() }
-            super.willMove(toWindow: newWindow)
-        }
-
-        private func cancelInput() {
             cancelHold()
             cancelFourFingerHold()
             flushPendingClickRelease()
-            let cleanup = engine.cancelAll(tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime))
-            execute(cleanup.actions)
+            execute(engine.cancelAll(tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime)).actions)
         }
 
         private func endTouches(_ touches: Set<UITouch>) {
@@ -304,14 +293,6 @@ struct MouseButton: View {
     let title: String
     let button: Int32
     @State private var down = false
-    @GestureState private var pressing = false
-
-    private func releaseButton() {
-        guard down else { return }
-        down = false
-        henge_vm_mouse_button(button, 0)
-        StickyKeys.shared.releaseAll()
-    }
 
     var body: some View {
         Text(title)
@@ -322,17 +303,18 @@ struct MouseButton: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .updating($pressing) { _, value, _ in value = true }
                     .onChanged { _ in
                         guard !down else { return }
                         down = true
                         henge_vm_mouse_button(button, 1)
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
-                    .onEnded { _ in releaseButton() }
+                    .onEnded { _ in
+                        down = false
+                        henge_vm_mouse_button(button, 0)
+                        StickyKeys.shared.releaseAll()
+                    }
             )
-            .onChange(of: pressing) { active in if !active { releaseButton() } }
-            .onDisappear { releaseButton() }
             .accessibilityLabel(title)
     }
 }
