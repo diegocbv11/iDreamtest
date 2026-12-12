@@ -352,10 +352,7 @@ struct SessionView: View {
             HardwareMouse.shared.stop()
             henge_vm_absolute_cancel()
             VolumeClicks.shared.stop()
-            LocationForwarder.shared.stop()
-            MdnsBridge.shared.stop()
-            MicForwarder.shared.unregister()
-            CameraForwarder.shared.unregister()
+            stopForwarding()
         }
         .modifier(ExternalMacDisplayModifier(presentation: MacPresentation(display: display, aspect: mac.aspect)))
         .task(id: bootAttempt) { await run() }
@@ -363,6 +360,13 @@ struct SessionView: View {
     }
 
     /// When there is something of the app's to point at, iPadOS gets its own pointer back.
+    private func stopForwarding() {
+        LocationForwarder.shared.stop()
+        MdnsBridge.shared.stop()
+        MicForwarder.shared.unregister()
+        CameraForwarder.shared.unregister()
+    }
+
     private var pointerNeeded: Bool { state == 2 || showDetails || confirmStop || error != nil }
 
     // MARK: Layout
@@ -915,10 +919,6 @@ struct SessionView: View {
         var buffer = [CChar](repeating: 0, count: 256)
         JITBootstrap.releaseLingeringDebugger()
         Sharing.prepare()
-        LocationForwarder.shared.start()
-        MdnsBridge.shared.start()
-        MicForwarder.shared.register()
-        CameraForwarder.shared.register()
         EngineTuning.apply()
         applyHostHeat(ProcessInfo.processInfo.thermalState)
         henge_vm_set_display(UInt32(liveMac.screen.width), UInt32(liveMac.screen.height))
@@ -1004,6 +1004,10 @@ struct SessionView: View {
             error = String(cString: buffer)
             return
         }
+        LocationForwarder.shared.start()
+        MdnsBridge.shared.start()
+        MicForwarder.shared.register()
+        CameraForwarder.shared.register()
         bootRAM = ram
         if hasSnapshot && !wantRecovery { bootCPUs = activeCPUs }
         ramMode = henge_vm_ram_mode()
@@ -1037,6 +1041,7 @@ struct SessionView: View {
                 sillKeyboard.releaseAll()
                 HardwareKeys.releaseAll()
                 HardwareMouse.shared.stop()
+                stopForwarding()
                 henge_vm_absolute_cancel()
                 UIApplication.shared.isIdleTimerDisabled = false
                 HengeLog.log("session", "showing stopped Mac: \(String(cString: henge_vm_exit_reason()))")

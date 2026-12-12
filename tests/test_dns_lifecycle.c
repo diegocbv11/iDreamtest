@@ -91,8 +91,15 @@ int main(void) {
     memcpy(dns + 12, question, sizeof question);
 
     check("disabled DNS proxy passes queries through", !hv_dns_proxy_take(packet, 14 + iplen, send_frame));
+    hv_dns_proxy_retry();
+    check("retry respects disabled DNS proxy", !hv_dns_proxy_on());
     hv_knob[HV_K_DNSPROXY] = 1;
     hv_dns_proxy_start();
+    uint8_t padded[800] = {0};
+    memcpy(padded, packet, sizeof packet);
+    padded[16] = 3;
+    padded[17] = 0;
+    check("oversized IP payload stays with NAT", !hv_dns_proxy_take(padded, sizeof padded, send_frame));
     check("pending query accepted", hv_dns_proxy_take(packet, 14 + iplen, send_frame));
     wait_for(&started, 1);
     hv_dns_proxy_stop();
@@ -140,6 +147,18 @@ int main(void) {
     query_reply(packet, 14 + iplen);
     check("resolver falls back after consecutive failures", !hv_dns_proxy_on());
     check("fallback passes queries to libslirp", !hv_dns_proxy_take(packet, 14 + iplen, send_frame));
+    check("fallback preserves user preference", hv_knob[HV_K_DNSPROXY] == 1);
+#if defined(COOLDOWN_MS) && COOLDOWN_MS <= 1000
+    usleep((COOLDOWN_MS + 50) * 1000);
+    check("cooldown automatically restores DNS", hv_dns_proxy_on());
+    for (int i = 0; i < 8; i++) query_reply(packet, 14 + iplen);
+    check("a later outage can fall back again", !hv_dns_proxy_on());
+#endif
+    hv_dns_proxy_retry();
+    check("network reconnect restores system DNS", hv_dns_proxy_on());
+    atomic_store(&fail_lookup, 0);
+    query_reply(packet, 14 + iplen);
+    atomic_store(&fail_lookup, 1);
     hv_dns_proxy_stop();
 
     /* Machine initialization restores the configured knob before network attach. */

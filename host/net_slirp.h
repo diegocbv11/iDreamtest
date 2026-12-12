@@ -13,7 +13,7 @@ void hv_net_detach(void);
 /* CPU thread, from the board's tick: hand frames for the guest to the device. */
 void hv_net_poll(void);
 
-extern uint64_t hv_net_tx_frames, hv_net_rx_frames;
+extern _Atomic uint64_t hv_net_tx_frames, hv_net_rx_frames;
 
 typedef void (*hv_net_mdns_tx_cb)(const uint8_t *payload, uint32_t len);
 void hv_net_set_mdns_handler(hv_net_mdns_tx_cb cb);

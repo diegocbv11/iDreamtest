@@ -16,7 +16,7 @@ name: Build iDream IPA
 # Build this performance branch automatically. Keep main manual.
 on:
   push:
-    branches: [performance-120hz]
+    branches: [performance-120hz, sonoma-218]
   workflow_dispatch:
     inputs:
       version:
@@ -57,6 +57,7 @@ jobs:
           build/test_virtual_mac_memory
           make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs
           build/test_dns_lifecycle
+          cc tests/test_link_recovery.c -o "$RUNNER_TEMP/link_test" && "$RUNNER_TEMP/link_test"
           build/test_pvg_page_runs
           swiftc ios/Henge/EngineTuning.swift tests/test_engine_tuning.swift -o "$RUNNER_TEMP/tuning"
           TEST_HZ=60 "$RUNNER_TEMP/tuning"

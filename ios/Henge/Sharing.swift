@@ -202,7 +202,10 @@ final class MdnsBridge {
             setsockopt(sock, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, socklen_t(MemoryLayout<ip_mreq>.size))
 
             let flags = fcntl(sock, F_GETFL, 0)
-            _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+            guard flags >= 0, fcntl(sock, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                close(sock)
+                return
+            }
 
             self.fd = sock
             let src = DispatchSource.makeReadSource(fileDescriptor: sock, queue: self.queue)
@@ -224,8 +227,8 @@ final class MdnsBridge {
     }
 
     func stop() {
-        henge_vm_set_mdns_handler(nil)
         queue.async {
+            henge_vm_set_mdns_handler(nil)
             self.readSource?.cancel()
             self.readSource = nil
             self.fd = -1
@@ -257,7 +260,9 @@ final class MdnsBridge {
         var buf = [UInt8](repeating: 0, count: 1500)
         var srcAddr = sockaddr_in()
         var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-        while true {
+        // Yield to stop and outbound work even on busy multicast networks.
+        for _ in 0..<32 {
+            addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
             let n = withUnsafeMutablePointer(to: &srcAddr) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     recvfrom(fd, &buf, buf.count, 0, $0, &addrLen)
@@ -281,8 +286,8 @@ final class MdnsBridge {
 final class MicForwarder {
     static let shared = MicForwarder()
     private let queue = DispatchQueue(label: "com.henge.mic", qos: .userInteractive)
+    private var permissionGeneration = 0
     private var engine: AVAudioEngine?
-    private var converter: AVAudioConverter?
 
     private init() {}
 
@@ -306,9 +311,11 @@ final class MicForwarder {
     func start(channels: UInt32, format: UInt32, rateHz: UInt32) {
         queue.async {
             self.stopLocked()
+            let generation = self.permissionGeneration
             AVAudioSession.sharedInstance().requestRecordPermission { granted in
                 guard granted else { return }
                 self.queue.async {
+                    guard self.permissionGeneration == generation else { return }
                     self.startLocked(channels: channels, format: format, rateHz: rateHz)
                 }
             }
@@ -346,11 +353,9 @@ final class MicForwarder {
         ) else { return }
 
         guard let conv = AVAudioConverter(from: hwFormat, to: dstFormat) else { return }
-        self.converter = conv
         self.engine = eng
 
-        input.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
-            guard let self = self, let conv = self.converter else { return }
+        input.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { buffer, _ in
             let ratio = dstFormat.sampleRate / hwFormat.sampleRate
             let outFrames = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
             guard let outBuf = AVAudioPCMBuffer(pcmFormat: dstFormat, frameCapacity: outFrames) else { return }
@@ -384,12 +389,12 @@ final class MicForwarder {
     }
 
     private func stopLocked() {
+        permissionGeneration &+= 1
         if let eng = engine {
             eng.inputNode.removeTap(onBus: 0)
             eng.stop()
         }
         engine = nil
-        converter = nil
     }
 }
 
@@ -398,6 +403,7 @@ final class MicForwarder {
 final class CameraForwarder: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let shared = CameraForwarder()
     private let queue = DispatchQueue(label: "com.henge.camera", qos: .userInitiated)
+    private var permissionGeneration = 0
     private var session: AVCaptureSession?
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var lastFrameNs: UInt64 = 0
@@ -426,9 +432,13 @@ final class CameraForwarder: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             if self.session != nil { return }
             let status = AVCaptureDevice.authorizationStatus(for: .video)
             if status == .notDetermined {
+                let generation = self.permissionGeneration
                 AVCaptureDevice.requestAccess(for: .video) { granted in
                     if granted {
-                        self.queue.async { self.startLocked() }
+                        self.queue.async {
+                            guard self.permissionGeneration == generation else { return }
+                            self.startLocked()
+                        }
                     }
                 }
             } else if status == .authorized {
@@ -472,6 +482,7 @@ final class CameraForwarder: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     }
 
     private func stopLocked() {
+        permissionGeneration &+= 1
         session?.stopRunning()
         session = nil
     }

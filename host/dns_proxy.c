@@ -12,6 +12,7 @@
 #include "machine.h"
 
 #include <dns_sd.h>
+#include <errno.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -45,9 +46,22 @@ typedef struct {
     int nans, nodata, failed, done;
 } Query;
 
-static atomic_int inflight, unanswered_in_a_row;
+static atomic_int inflight;
+static unsigned unanswered_in_a_row;
 static atomic_ullong answered, handed_back, timed_out;
-#define GIVE_UP 8 /* lookups in a row the resolver took but never answered: back to libslirp for the session */
+#define GIVE_UP 8
+#ifndef COOLDOWN_MS
+#define COOLDOWN_MS 30000
+#endif
+static atomic_llong retry_at_ms;
+static pthread_mutex_t failure_mu = PTHREAD_MUTEX_INITIALIZER;
+
+void hv_dns_proxy_retry(void) {
+    pthread_mutex_lock(&failure_mu);
+    unanswered_in_a_row = 0;
+    atomic_store(&retry_at_ms, 0);
+    pthread_mutex_unlock(&failure_mu);
+}
 static atomic_int stopping;
 static pthread_mutex_t lifecycle_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t lifecycle_cv = PTHREAD_COND_INITIALIZER;
@@ -65,7 +79,7 @@ void hv_dns_proxy_start(void) {
     atomic_store(&answered, 0);
     atomic_store(&handed_back, 0);
     atomic_store(&timed_out, 0);
-    atomic_store(&unanswered_in_a_row, 0);
+    hv_dns_proxy_retry();
     pthread_mutex_unlock(&lifecycle_mu);
 }
 
@@ -233,12 +247,14 @@ static void *lookup(void *arg) {
     } else {
         int fd = DNSServiceRefSockFD(ref);
         int64_t end = now_ms() + TIMEOUT_MS;
-        while (!q->done && !atomic_load(&stopping)) {
+        while (fd >= 0 && !q->done && !atomic_load(&stopping)) {
             int64_t left = end - now_ms();
             if (left <= 0) break;
             struct pollfd p = {fd, POLLIN, 0};
             int r = poll(&p, 1, (int)(left < 100 ? left : 100));
-            if (r > 0 && DNSServiceProcessResult(ref) != kDNSServiceErr_NoError) {
+            if (r < 0 && errno == EINTR) continue;
+            if (r < 0 || (r > 0 && (!(p.revents & POLLIN) ||
+                DNSServiceProcessResult(ref) != kDNSServiceErr_NoError))) {
                 q->failed = 1;
                 break;
             }
@@ -247,12 +263,14 @@ static void *lookup(void *arg) {
         if (!atomic_load(&stopping)) {
             if (!q->done || q->failed) {
                 atomic_fetch_add(&timed_out, 1);
-                if (atomic_fetch_add(&unanswered_in_a_row, 1) + 1 == GIVE_UP && hv_knob[HV_K_DNSPROXY]) {
-                    hv_knob[HV_K_DNSPROXY] = 0; /* not hv_knob_set: no translation depends on it */
-                    fprintf(stderr, "hengevm: dns: %d lookups in a row unanswered by the system resolver: libslirp answers from now on\n", GIVE_UP);
+                pthread_mutex_lock(&failure_mu);
+                if (++unanswered_in_a_row == GIVE_UP) {
+                    atomic_store(&retry_at_ms, now_ms() + COOLDOWN_MS);
+                    fprintf(stderr, "hengevm: dns: temporarily using fallback after %d resolver failures\n", GIVE_UP);
                 }
+                pthread_mutex_unlock(&failure_mu);
             } else {
-                atomic_store(&unanswered_in_a_row, 0);
+                hv_dns_proxy_retry();
             }
             if (!q->done) {
                 /* No resolver response (timeout or lost IPC). Forward once, just as
@@ -271,20 +289,30 @@ static void *lookup(void *arg) {
 }
 
 int hv_dns_proxy_on(void) {
-    return hv_knob[HV_K_DNSPROXY] != 0; /* HV_DNS_PROXY, on unless 0 (machine.c) */
+    if (!hv_knob[HV_K_DNSPROXY]) return 0;
+    long long retry = atomic_load(&retry_at_ms);
+    if (!retry) return 1;
+    if (now_ms() < retry) return 0;
+    pthread_mutex_lock(&failure_mu);
+    if (retry == atomic_load(&retry_at_ms)) {
+        unanswered_in_a_row = 0;
+        atomic_store(&retry_at_ms, 0);
+    }
+    pthread_mutex_unlock(&failure_mu);
+    return atomic_load(&retry_at_ms) == 0;
 }
 
 int hv_dns_proxy_take(const uint8_t *p, uint32_t len, HvDnsSend send) {
-    if (!hv_dns_proxy_on() || len < 14 + 20 + 8 + 12 || p[12] != 0x08 || p[13] != 0x00) return 0;
+    if (len < 14 + 20 + 8 + 12 || p[12] != 0x08 || p[13] != 0x00) return 0;
     const uint8_t *ip = p + 14;
     uint32_t ihl = (uint32_t)(ip[0] & 15) * 4;
     if ((ip[0] >> 4) != 4 || ihl < 20 || ip[9] != 17) return 0;
     if (ip[16] != 10 || ip[17] != 0 || ip[18] != 2 || ip[19] != 3) return 0; /* to 10.0.2.3 */
     if ((rd16(ip + 6) & 0x3fff) != 0) return 0;                            /* fragments: libslirp's */
     uint32_t iplen = rd16(ip + 2);
-    if (iplen > len - 14 || iplen < ihl + 8 + 12) return 0;
+    if (iplen > len - 14 || iplen < ihl + 8 + 12 || iplen > ihl + 8 + MAX_QUERY) return 0;
     const uint8_t *udp = ip + ihl;
-    if (rd16(udp + 2) != 53) return 0;
+    if (rd16(udp + 2) != 53 || !hv_dns_proxy_on()) return 0;
     uint32_t udplen = rd16(udp + 4);
     if (udplen < 8 + 12 || udplen > iplen - ihl || udplen - 8 > MAX_QUERY) return 0;
     const uint8_t *dns = udp + 8;

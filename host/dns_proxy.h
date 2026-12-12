@@ -10,6 +10,8 @@
 typedef void (*HvDnsSend)(const uint8_t *frame, uint32_t len, int to_guest);
 
 int hv_dns_proxy_on(void);
+/* Clear a transient failure streak without enabling a disabled resolver. */
+void hv_dns_proxy_retry(void);
 /* Start a fresh network session, or stop and wait for every lookup callback.
    The caller keeps its send queues alive until stop returns. */
 void hv_dns_proxy_start(void);

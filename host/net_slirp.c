@@ -58,7 +58,7 @@ static _Atomic int stopping;
 static Timer timers[MAX_TIMERS];
 static struct pollfd pfds[MAX_POLL];
 static int npfd;
-uint64_t hv_net_tx_frames, hv_net_rx_frames;
+_Atomic uint64_t hv_net_tx_frames, hv_net_rx_frames;
 
 static char share_socket[256];
 
@@ -72,6 +72,10 @@ static int push(Queue *q, const uint8_t *data, uint32_t len) {
     if (ok) {
         Frame *f = &q->f[q->tail % QUEUE];
         f->data = malloc(len);
+        if (!f->data) {
+            pthread_mutex_unlock(&q->mu);
+            return 0;
+        }
         memcpy(f->data, data, len);
         f->len = len;
         __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
@@ -175,6 +179,7 @@ static int add_poll(slirp_os_socket fd, int events, void *opaque) {
 
 static int get_revents(int idx, void *opaque) {
     (void)opaque;
+    if (idx < 0 || idx >= npfd) return SLIRP_POLL_ERR;
     short r = pfds[idx].revents;
     int ev = 0;
     if (r & POLLIN) ev |= SLIRP_POLL_IN;

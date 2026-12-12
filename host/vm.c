@@ -27,6 +27,7 @@
 #include "legacy_vmm.h"
 #include "platform.h"
 #include "net_slirp.h"
+#include "link_recovery.h"
 #include "sysreg.h"
 
 static HvMachine m;
@@ -45,6 +46,8 @@ static int machine_created, signals_installed;
 static uint64_t boot_args_offset;
 static double boot_last_scan;
 static int net_on;
+static HvLinkRecovery link_recovery;
+static atomic_int renew_link;
 static int dt_fixup_on;
 static void (*extra_poll)(void);
 static void (*exit_cb)(int, int);
@@ -142,7 +145,14 @@ static void board_poll(void) {
             dt_fixup_on = 0;
         }
     }
-    if (net_on) hv_net_poll();
+    if (net_on) {
+        if (link_recovery.deadline_ms || atomic_load_explicit(&renew_link, memory_order_relaxed)) {
+            int up = hv_link_step(&link_recovery, atomic_exchange(&renew_link, 0),
+                                  clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000);
+            if (up >= 0) hv_virtio_net_set_link(board.net, up);
+        }
+        hv_net_poll();
+    }
 }
 
 static int fail(char *err, size_t n, const char *msg) {
@@ -356,6 +366,8 @@ void hv_vm_destroy(void) {
     stop_pointer();
     hv_net_detach();
     net_on = 0;
+    link_recovery = (HvLinkRecovery){0};
+    atomic_store(&renew_link, 0);
     hv_audio_detach();
     if (dt_fixup_on) {
         hv_dt_fixup_stop();
@@ -465,21 +477,7 @@ static void *secondary_thread(void *arg) {
 /* The network cable out for a moment and back in, as a Mac waking from sleep sees its network come back: macOS
    renews its address and lets connections that died while it was saved go at once. */
 void hv_vm_link_flap(void) {
-    if (!machine_created || !board.net) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        if (!machine_created || !board.net || hv_vm_paused()) return;
-        hv_dev_lock(&m);
-        hv_virtio_net_set_link(board.net, 0);
-        hv_dev_unlock(&m);
-        fprintf(stderr, "hengevm: network link down (after a resume)\n");
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            if (!machine_created || !board.net) return;
-            hv_dev_lock(&m);
-            hv_virtio_net_set_link(board.net, 1);
-            hv_dev_unlock(&m);
-            fprintf(stderr, "hengevm: network link up\n");
-        });
-    });
+    atomic_store(&renew_link, 1);
 }
 
 int hv_vm_disk_identity(char *out, size_t n) {

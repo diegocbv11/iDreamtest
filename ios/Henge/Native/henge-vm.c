@@ -257,6 +257,9 @@ static int boot_or_resume(const char *rom, const char *disk, const char *aux, ui
             fprintf(stderr, "henge: resume failed: %s\n", err);
             return failed_start();
         }
+        /* Saved TCP sessions no longer exist in the new NAT instance. A
+           warm foreground resume keeps the NAT and must not drop its link. */
+        hv_vm_link_flap();
     }
     if (getenv("HV_STATS")) hv_vm_machine()->stats_interval = atoi(getenv("HV_STATS"));
     return started(err, errlen, resume);
@@ -381,6 +384,14 @@ long henge_vm_balloon(long target_mb) {
     }
     pthread_rwlock_unlock(&api_lock);
     return actual;
+}
+
+int henge_vm_renew_network(void) {
+    if (!lock_running()) return 0;
+    hv_dns_proxy_retry();
+    hv_vm_link_flap();
+    pthread_rwlock_unlock(&api_lock);
+    return 1;
 }
 
 uint64_t henge_vm_dns(int which) {
