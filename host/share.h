@@ -10,6 +10,7 @@
 int hv_share_start(const char *folder, const char *socket_path, const char *agent);
 
 /* The device's clipboard, for the guest to pick up. */
+void hv_share_register_sonoma_tool(const char *text);
 void hv_share_set_clipboard(const char *text);
 /* What the guest last copied, once: a malloc'd string, or NULL if nothing is new. */
 char *hv_share_take_clipboard(void);

@@ -300,9 +300,10 @@ uint32_t hv_virtio_snd_push(HvVirtioSnd *d, const void *buf, uint32_t len) {
     uint64_t c = atomic_load_explicit(&d->rx_consumed, memory_order_acquire);
     uint64_t used = w - c;
     if (used + len > HV_VSND_RING) {
-        uint64_t drop = used + len - HV_VSND_RING;
-        atomic_compare_exchange_strong(&d->rx_consumed, &c, c + drop);
+        /* Only the consumer may release bytes. Reusing an unread region
+           here can overwrite a capture buffer while the guest copies it. */
         d->rx_overruns++;
+        return 0;
     }
     uint32_t off = 0;
     while (off < len) {

@@ -38,6 +38,16 @@
 static char root[PATH_MAX];
 static char agent_path[PATH_MAX];
 
+/* Same lifetime as the process-wide share listener. The guest cannot
+   replace the bundled tool through the writable shared directory. */
+static pthread_mutex_t tool_mu = PTHREAD_MUTEX_INITIALIZER;
+static const char *sonoma_tool;
+void hv_share_register_sonoma_tool(const char *text) {
+    pthread_mutex_lock(&tool_mu);
+    if (!sonoma_tool && text) sonoma_tool = strdup(text);
+    pthread_mutex_unlock(&tool_mu);
+}
+
 /* ---- the clipboard ---- */
 
 static pthread_mutex_t clip_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -761,6 +771,14 @@ static int location_get(Conn *c, Request *r) {
 
 static int serve_henge(Conn *c, Request *r) {
     const char *what = r->path + strlen("/.henge/");
+    if (!strcmp(what, "sonoma") && !strcmp(r->method, "GET")) {
+        if (body_discard(c, r) != 0) return -1;
+        pthread_mutex_lock(&tool_mu);
+        const char *tool = sonoma_tool;
+        pthread_mutex_unlock(&tool_mu);
+        if (!tool) return respond_empty(c, r, 404, "Not Found");
+        return respond(c, r, 200, "OK", "Content-Type: text/plain\r\nCache-Control: no-store\r\n", tool, strlen(tool));
+    }
     if (!strcmp(what, "install") && !strcmp(r->method, "GET")) {
         if (body_discard(c, r) != 0) return -1;
         return respond(c, r, 200, "OK", "Content-Type: text/plain\r\n", install_script, sizeof install_script - 1);

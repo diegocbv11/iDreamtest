@@ -446,6 +446,7 @@ int henge_vm_guest_el0(void) {
 void henge_vm_share(const char *folder, const char *socket_path, const char *agent) {
     if (hv_share_start(folder, socket_path, agent) == 0) hv_net_set_share_socket(socket_path);
 }
+void henge_share_register_sonoma_tool(const char *text) { hv_share_register_sonoma_tool(text); }
 void henge_share_set_clipboard(const char *text) { hv_share_set_clipboard(text); }
 char *henge_share_take_clipboard(void) { return hv_share_take_clipboard(); }
 long henge_share_agent_seen(void) { return hv_share_agent_seen(); }
@@ -468,7 +469,12 @@ int henge_vm_camera_push(const uint8_t *jpeg, uint32_t len) {
 }
 
 uint32_t henge_vm_mic_push(const void *pcm, uint32_t len) {
-    return hv_audio_push_mic(pcm, len);
+    /* Do not wait on a real-time audio callback. Hold the board alive until
+       the ring write completes or drop the sample during pause/teardown. */
+    if (state != 1 || pthread_rwlock_tryrdlock(&api_lock) != 0) return 0;
+    uint32_t written = state == 1 ? hv_audio_push_mic(pcm, len) : 0;
+    pthread_rwlock_unlock(&api_lock);
+    return written;
 }
 
 void henge_vm_inject_mdns_ipv4(const uint8_t *payload, uint32_t len, uint32_t src_ip_be, uint16_t src_port) {

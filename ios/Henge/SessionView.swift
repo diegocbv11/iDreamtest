@@ -21,6 +21,7 @@ struct SessionView: View {
     @State private var blocksPerSecond: Double = 0
     @State private var framesOut: UInt64 = 0
     @State private var accountTyping: Task<Void, Never>?
+    @State private var confirmCacheReset = false
     @State private var renewingNetwork = false
     @State private var networkNotice = ""
     @State private var framesIn: UInt64 = 0
@@ -792,11 +793,20 @@ struct SessionView: View {
             if !networkNotice.isEmpty {
                 Text(networkNotice).font(.footnote).foregroundStyle(.secondary)
             }
-            Text("Verificação opcional no Terminal do Mac. Use o teclado americano, abra uma linha vazia e toque em uma opção. Confira o comando completo antes de pressionar Return.")
+            Text("Feche os Ajustes do Sistema. Abra uma linha vazia no Terminal do Mac com o teclado americano. Aguarde o comando terminar de aparecer e confira antes de pressionar Return.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Button("Preparar renovação dos caches de login") { confirmCacheReset = true }
+                .confirmationDialog("Separar caches locais de login?", isPresented: $confirmCacheReset) {
+                    Button("Digitar comando no Terminal") { prepareCheck(.refresh) }
+                } message: {
+                    Text("Use apenas se não estiver conectado à Conta Apple. Faça backup do Mac antes. O comando move caches do usuário e pode exigir novo login. Não apaga o Chaves. Reinicie o macOS após a operação.")
+                }
+            Button("Digitar comando para restaurar os caches") { prepareCheck(.restore) }
+            Text("O backup fica em ~/Library/Caches/.iDream-Sonoma-Backup até a restauração ou limpeza pelo sistema. A renovação não garante que a Apple aceite a máquina virtual.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Digitar teste de hora e HTTPS") { prepareCheck(.connection) }
             Button("Digitar filtro de erros dos últimos 3 minutos") { prepareCheck(.errors) }
-            Text("O primeiro teste consulta páginas públicas da Apple. Uma resposta HTTPS não confirma o login. O filtro exibe apenas códigos disponíveis no Terminal. Nenhum teste solicita senha ou altera a conta.")
+            Text("O teste de HTTPS consulta páginas públicas da Apple. Uma resposta HTTPS não confirma o login. O filtro exibe apenas códigos disponíveis no Terminal. Nenhum teste solicita senha ou altera a conta.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

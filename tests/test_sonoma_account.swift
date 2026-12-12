@@ -25,6 +25,47 @@ struct SonomaTests {
         filter.waitUntilExit()
         let lines = String(decoding: result.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         precondition(Set(lines.split(separator: "\n").map(String.init)) == ["NSURLErrorDomain Code=-1009", "ACErrorDomain Code=4"])
+        // Run only in a synthetic home. Substitute sw_vers on newer macOS runners.
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("sonoma-check-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: home) }
+        let cache = home.appendingPathComponent("Library/Caches")
+        let folder = cache.appendingPathComponent("com.apple.akd")
+        let backup = cache.appendingPathComponent(".iDream-Sonoma-Backup")
+        let marker = folder.appendingPathComponent("test")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = Data("before".utf8)
+        try old.write(to: marker)
+        func run(_ mode: String, _ version: String = "14.6.1", ok: Bool = true) throws {
+            let code = SonomaAccount.cacheTool
+                .replacingOccurrences(of: "/usr/bin/sw_vers -productVersion", with: "echo " + version)
+                .replacingOccurrences(of: "/usr/bin/id -u", with: "echo 501")
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.environment = ["HOME": home.path, "PATH": "/bin:/usr/bin"]
+            task.arguments = ["-c", code, "test", mode]
+            try task.run()
+            task.waitUntilExit()
+            precondition((task.terminationStatus == 0) == ok)
+        }
+        try run("refresh", "27.2", ok: false)
+        precondition(fm.fileExists(atPath: marker.path))
+        try run("refresh")
+        precondition(!fm.fileExists(atPath: folder.path) && fm.fileExists(atPath: backup.path))
+        try run("refresh", ok: false)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: marker)
+        try run("restore")
+        let restored = try Data(contentsOf: marker)
+        precondition(restored == old)
+        let entries = try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+        let saved = entries.first { $0.lastPathComponent.hasPrefix(".iDream-Sonoma-New.") }!
+        let preserved = try Data(contentsOf: saved.appendingPathComponent("com.apple.akd/test"))
+        precondition(preserved == Data("new".utf8))
+        try fm.createSymbolicLink(at: cache.appendingPathComponent("CloudKit"), withDestinationURL: home)
+        try run("refresh", ok: false)
+        precondition(fm.fileExists(atPath: marker.path))
+        print("Sonoma local cache tests passed: OS guard, backup, repeat, restore, regenerated data and symlinks")
         print("Sonoma checks passed: guest scope, shell syntax and error redaction")
     }
 }

@@ -41,7 +41,8 @@ typedef struct HvVirtioSnd {
     /* stream 1: input (capture / microphone) */
     unsigned rx_channels, rx_format, rx_rate, rx_frame_bytes, rx_rate_hz;
     uint32_t rx_buffer_bytes, rx_period_bytes;
-    int rx_prepared, rx_running;
+    int rx_prepared;
+    _Atomic int rx_running;
     uint8_t *rx_ring;
     _Atomic uint64_t rx_written, rx_consumed;
     uint64_t rx_clock_start_ns, rx_clock_start_written;
