@@ -77,6 +77,7 @@ static BOOL cursor_sharp(void) {
 #include "presentation_rate.h"
 #include "pvg_page_runs.h"
 #include "pvg_shared_planes.h"
+#include "pvg_surface_refresh.h"
 #include "pvg_command_copy.h"
 #define HV_PVG_DEFINE_OBJECT_TABLE
 #include "pvg_object_table.h"
@@ -125,6 +126,7 @@ enum { OBJ_BUFFER = 1, OBJ_TEXTURE = 2, OBJ_FUNCTION = 6, OBJ_SERIALIZED = 7, OB
     HvObject *surface;
     uint64_t row;
     uint32_t first;
+    uint64_t plane_sync_id;
     uint32_t surface_w, surface_h, fourcc; /* its own, whatever views the guest makes of it */
     id<MTLTexture> scanout; /* the same pixels, as the display reads them */
     /* Multi-plane surfaces cannot sit on a buffer: a real IOSurface, kept up to date from the guest's pages. */
@@ -177,6 +179,7 @@ enum { OBJ_BUFFER = 1, OBJ_TEXTURE = 2, OBJ_FUNCTION = 6, OBJ_SERIALIZED = 7, OB
        process) has to be what another reads (WindowServer). */
     HvPlaneTable *planar;
     NSMutableSet<NSString *> *complaints;
+    uint64_t plane_batch;
     uint64_t execs, draws, failed, heap_bytes, synced, remaps;
     /* Work the GPU has not finished. Stamps are given back in the order they came: the
        GPU's completion handlers run in the order of commit. */
@@ -963,9 +966,7 @@ static void sync_iosurface(HvObject *s) {
             size_t rows = MIN((size_t)s->plane_h[i], IOSurfaceGetHeightOfPlane(s->iosurface, i));
             uint64_t src_row = s->plane_row[i], src_off = s->plane_from[i];
             if (!dst || !dst_row || !rows || !src_row || src_off > s->alloc || rows > (s->alloc - src_off) / src_row) continue;
-            size_t bytes = MIN((size_t)src_row, dst_row);
-            for (size_t y = 0; y < rows; y++)
-                memcpy(dst + y * dst_row, from + src_off + y * src_row, bytes);
+            hv_copy_plane(dst, dst_row, from + src_off, src_row, rows);
             copied |= 1u << i;
         }
     } else {
@@ -1048,6 +1049,10 @@ static void sync_iosurface(HvObject *s) {
         return nil;
     }
     surface->mapped = (uint8_t *)mapped_base;
+    surface->pages = malloc(n * sizeof(*pages));
+    if (!surface->pages) return nil;
+    memcpy(surface->pages, pages, n * sizeof(*pages));
+    pages = surface->pages;
     HvPvgPageRun run = {0};
     kern_return_t kr = KERN_SUCCESS;
     for (uint64_t i = 0; i < n; i++) {
@@ -1118,6 +1123,17 @@ static void sync_iosurface(HvObject *s) {
     if (surface && hv_pvg_lite_old_driver(lite)) {
         const uint8_t *now = hv_pvg_lite_surface(lite, (uint32_t)mapping);
         if (now && (now[0] | now[0x10]) && memcmp(surface->described, now, sizeof surface->described)) {
+            [self forgetSurface:mapping];
+            surface = nil;
+        }
+    }
+    if (surface && surface->pages) {
+        const uint8_t *desc = hv_pvg_lite_surface(lite, (uint32_t)mapping);
+        uint32_t list = 0;
+        if (desc) memcpy(&list, desc, sizeof list);
+        uint64_t n = surface->length >> 14;
+        const uint32_t *live = (list & 1) ? hv_pvg_lite_phys(lite, (uint64_t)(list & ~1u) << 12, n * 4) : NULL;
+        if (hv_surface_pages_changed(surface->pages, live, n)) {
             [self forgetSurface:mapping];
             surface = nil;
         }
@@ -1230,7 +1246,7 @@ static void sync_iosurface(HvObject *s) {
     if (o && !memcmp(o->entry, e, 12)) {
         /* macOS 14's driver names a surface before it writes the surface's description: try again a while.
            And it reuses surface ids: a texture over a surface that has since been replaced is made again. */
-        BOOL replaced = o->object && (e[0] & 0xff) == OBJ_MAPPED_TEXTURE && hv_pvg_lite_old_driver(lite) &&
+        BOOL replaced = o->object && (e[0] & 0xff) == OBJ_MAPPED_TEXTURE &&
                         o->surface != [self currentSurface:o->on_mapping];
         if (replaced) o->retries = 0;
         if ((!o->object || replaced) && (e[0] & 0xff) == OBJ_MAPPED_TEXTURE && o->retries < 600) {
@@ -2217,13 +2233,18 @@ typedef struct {
     BOOL sync_after = NO;
     static int tally = -1;
     if (tally < 0) tally = getenv("HV_PVG_TALLY") != NULL;
+    ++plane_batch;
     HvObject *res_objs[128] = {nil};
     for (uint32_t i = 0; i < nres; i++) {
         HvObject *o = [self object:res[i * 2] task:task];
         if (i < 128) res_objs[i] = o;
         if (!o) continue;
         if (o->mapped) refresh_pages(self, task, o);
-        if (o->surface) sync_iosurface(o->surface);
+        // Luma and chroma views often reference the very same surface.
+        if (o->surface && o->surface->iosurface && o->surface->plane_sync_id != plane_batch) {
+            sync_iosurface(o->surface);
+            o->surface->plane_sync_id = plane_batch;
+        }
         if (tally && (o->entry[0] & 0xff) == OBJ_MAPPED_TEXTURE) {
             static uint32_t seen[256];
             uint32_t f = res[i * 2 + 1] & 0xff, key = res[i * 2] & 0xff;

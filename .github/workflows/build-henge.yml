@@ -53,6 +53,7 @@ jobs:
           clang -fobjc-arc -framework Foundation -Idevices tests/test_shared_planes.m -o "$RUNNER_TEMP/planes"
           "$RUNNER_TEMP/planes"
           cc tests/test_presentation_rate.c -o /tmp/test_rate && /tmp/test_rate
+          cc -pthread tests/test_streaming.c -o /tmp/test_streaming && /tmp/test_streaming
           make test-sill-controls build/test_virtual_mac_memory
           build/test_virtual_mac_memory
           make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs

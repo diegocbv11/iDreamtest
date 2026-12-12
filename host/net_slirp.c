@@ -24,21 +24,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define QUEUE 512
-#define MAX_FRAME 65550
+#include "frame_queue.h"
 #define MAX_TIMERS 64
 #define MAX_POLL 1024
-
-typedef struct Frame {
-    uint32_t len;
-    uint8_t *data;
-} Frame;
-
-typedef struct Queue {
-    Frame f[QUEUE];
-    uint32_t head, tail;
-    pthread_mutex_t mu;
-} Queue;
 
 typedef struct Timer {
     int used;
@@ -64,20 +52,6 @@ static char share_socket[256];
 
 void hv_net_set_share_socket(const char *path) {
     snprintf(share_socket, sizeof share_socket, "%s", path ? path : "");
-}
-
-static int push(Queue *q, const uint8_t *data, uint32_t len) {
-    pthread_mutex_lock(&q->mu);
-    int ok = q->tail - q->head < QUEUE;
-    if (ok) {
-        Frame *f = &q->f[q->tail % QUEUE];
-        f->data = malloc(len);
-        memcpy(f->data, data, len);
-        f->len = len;
-        __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
-    }
-    pthread_mutex_unlock(&q->mu);
-    return ok;
 }
 
 /* HV_NET_LOG: one line per frame (ethertype, IP protocol, ports). */
@@ -227,13 +201,10 @@ static void *net_thread(void *unused) {
             }
         /* What the guest sent since. */
         for (;;) {
-            pthread_mutex_lock(&to_host.mu);
-            Frame f = {0, NULL};
-            if (to_host.head != to_host.tail) f = to_host.f[to_host.head++ % QUEUE];
-            pthread_mutex_unlock(&to_host.mu);
+            Frame f = frame_peek(&to_host);
             if (!f.data) break;
             slirp_input(slirp, f.data, (int)f.len);
-            free(f.data);
+            frame_consume(&to_host);
         }
     }
     return NULL;
@@ -244,7 +215,7 @@ static void dns_send(const uint8_t *frame, uint32_t len, int guest) {
     if (guest) {
         log_frame("rx dns", frame, len);
         if (push(&to_guest, frame, len)) hv_machine_wake(machine);
-    } else if (push(&to_host, frame, len)) {
+    } else if (push(&to_host, frame, len) == 2) {
         char c = 0;
         (void)!write(wake_pipe[1], &c, 1);
     }
@@ -354,7 +325,7 @@ static void transmit(void *opaque, const uint8_t *frame, uint32_t len) {
     log_frame("tx", frame, len);
     if (mdns_intercept_tx(frame, len)) return;
     if (hv_dns_proxy_take(frame, len, dns_send)) return;
-    if (push(&to_host, frame, len)) {
+    if (push(&to_host, frame, len) == 2) {
         char c = 0;
         (void)!write(wake_pipe[1], &c, 1);
     }
@@ -364,17 +335,11 @@ void hv_net_poll(void) {
     if (!net) return;
     if (__atomic_load_n(&to_guest.head, __ATOMIC_RELAXED) == __atomic_load_n(&to_guest.tail, __ATOMIC_ACQUIRE)) return;
     for (;;) {
-        pthread_mutex_lock(&to_guest.mu);
-        Frame f = {0, NULL};
-        if (to_guest.head != to_guest.tail) f = to_guest.f[to_guest.head % QUEUE];
-        pthread_mutex_unlock(&to_guest.mu);
+        Frame f = frame_peek(&to_guest);
         if (!f.data) return;
         if (!hv_virtio_net_receive(net, f.data, f.len)) return; /* no buffer posted yet: try again later */
         hv_net_rx_frames++;
-        pthread_mutex_lock(&to_guest.mu);
-        to_guest.head++;
-        pthread_mutex_unlock(&to_guest.mu);
-        free(f.data);
+        frame_consume(&to_guest);
     }
 }
 
@@ -441,7 +406,7 @@ void hv_net_detach(void) {
         Queue *queues[] = {&to_guest, &to_host};
         for (int i = 0; i < 2; i++) {
             Queue *q = queues[i];
-            while (q->head != q->tail) free(q->f[q->head++ % QUEUE].data);
+            while (q->head != q->tail) frame_consume(q);
             pthread_mutex_destroy(&q->mu);
             memset(q, 0, sizeof *q);
         }
