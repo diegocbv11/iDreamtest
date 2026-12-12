@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
     @AppStorage(EngineTuning.lock120Key) private var lock120 = false
     private var locked120: Bool { lock120 && Device.maxDisplayRefreshHz >= 120 }
+    @AppStorage("duo.keyPreview") private var keyPreview = false
     @AppStorage("duo.cool") private var earlyCooling = false
 
     @Environment(\.locale) private var interfaceLocale
@@ -167,6 +168,9 @@ struct SettingsView: View {
                             Text("Toque direto e trackpad com dois dedos. 60% é o padrão suave. 100% restaura a rolagem original.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
+                        Toggle("Prévia das teclas", isOn: $keyPreview)
+                        Text("Mostra brevemente cada caractere acima da tecla, inclusive ao digitar senhas no Mac.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
                         Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)
                         Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra.")

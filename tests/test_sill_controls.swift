@@ -13,6 +13,12 @@ struct SillControlsTests {
 
         // 1. Sill keyboard layout completeness & Linux keycode bounds (xhci linux_to_hid size = 256).
         expect(SillKeyboardLayout.rows.count == 5, "Sill keyboard has 5 main rows")
+        let digit = SillKeyboardLayout.rows[0][1]
+        expect(digit.preview(uppercase: false, shifted: true) == "!", "Shift preview")
+        expect(digit.preview(uppercase: true, shifted: false) == "1", "Caps leaves numbers unchanged")
+        let letter = SillKeyboardLayout.rows[1][1]
+        expect(letter.preview(uppercase: true, shifted: false) == "Q", "Letter preview")
+        expect(SillKeyboardLayout.arrowLeft.preview(uppercase: false, shifted: false) == nil, "No navigation preview")
         for row in SillKeyboardLayout.rows {
             expect(!row.isEmpty, "Every keyboard row is non-empty")
             for key in row {

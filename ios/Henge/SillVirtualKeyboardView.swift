@@ -69,6 +69,7 @@ struct SillVirtualKeyboardView: View {
     @GestureState private var dragDelta: CGSize = .zero
     @GestureState private var pinchScale: CGFloat = 1.0
     @State private var resizeStartScale: Double?
+    @AppStorage("duo.keyPreview") private var keyPreview = false
     @State private var showCompose = false
     @State private var imeDraft = ""
     @FocusState private var composeFocused: Bool
@@ -89,9 +90,13 @@ struct SillVirtualKeyboardView: View {
             let baseDeckWidth: CGFloat = isPad ? 580 : min(max(container.width - 10, minAllowedWidth), 430)
             let deckWidth = docked ? container.width : min(max(baseDeckWidth * CGFloat(liveScale), minAllowedWidth), maxAllowedWidth)
             let s = docked ? min(deckWidth / 420, 1.15) : deckWidth / (isPad ? 580 : 420)
-            let keySpace = container.height - (showCompose ? 142 : 94) - 4 * max(4 * s, 3.5)
+            let rowSpacing: CGFloat = docked ? max(5.5 * s, 4) : max((isPad ? 5.5 : 4) * s, 3.5)
+            let controlScale: CGFloat = docked ? min(1.65, max(1, (container.height - (showCompose ? 36 : 0)) / 250), deckWidth / 300) : 1
+            let stripScale = docked ? max(s, controlScale * 0.88) : s
+            let headerHeight = 26 * controlScale + 4 + max(24 * stripScale, 22) + 2
+            let gaps = max(6 * s, 4) * (showCompose ? 2 : 1) + rowSpacing * 4
+            let keySpace = container.height - headerHeight - gaps - 7 - max(10 * s, 8) - (showCompose ? 30 : 0)
             let keyHeight: CGFloat = docked ? max(22, keySpace / 5) : (isPad ? 40 : 34) * s
-            let rowSpacing: CGFloat = max((isPad ? 5.5 : 4) * s, 3.5)
             let keySpacing: CGFloat = max((isPad ? 5 : 3.5) * s, 2.5)
             let keyRadius: CGFloat = max((isPad ? 7.5 : 6) * s, 5)
             let deckPaddingH: CGFloat = max((isPad ? 10 : 7) * s, 6)
@@ -111,7 +116,8 @@ struct SillVirtualKeyboardView: View {
 
             VStack(spacing: max(6 * s, 4)) {
                 headerAndShortcutsBar(
-                    scale: s,
+                    scale: stripScale,
+                    controls: controlScale,
                     innerWidth: innerWidth,
                     containerSize: container,
                     horizontalBounds: minX...maxX
@@ -195,6 +201,7 @@ struct SillVirtualKeyboardView: View {
 
     private func headerAndShortcutsBar(
         scale s: CGFloat,
+        controls c: CGFloat,
         innerWidth: CGFloat,
         containerSize: CGSize,
         horizontalBounds: ClosedRange<CGFloat>
@@ -202,15 +209,114 @@ struct SillVirtualKeyboardView: View {
         VStack(spacing: 4) {
             // Top bar: Grabber handle (drag to move, double-tap to reset), resize pills, IME compose & Hide
             HStack(spacing: 6) {
+                // Inline IME compose toggle pill
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.9)) {
+                        showCompose.toggle()
+                    }
+                    if showCompose {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            composeFocused = true
+                        }
+                    } else {
+                        composeFocused = false
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "character.bubble")
+                            .font(.system(size: 11 * c, weight: .semibold))
+                        if innerWidth >= 230 * c + 108 {
+                            Text(L10n.text("Compose"))
+                                .font(.system(size: 11 * c, weight: .medium, design: .rounded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                                .frame(maxWidth: 48 * c)
+                        }
+                    }
+                    .foregroundStyle(showCompose ? .white : .white.opacity(0.88))
+                    .padding(.horizontal, 9)
+                    .frame(height: 24 * c)
+                    .background(showCompose ? Color.accentColor : Color.white.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
+                .accessibilityLabel(L10n.text("Compose"))
+
+                // Size steppers A- / A+
+                HStack(spacing: 2) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        savedScale = clampedScale(savedScale - 0.10)
+                    } label: {
+                        Text("A-")
+                            .font(.system(size: 11 * c, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 26 * c, height: 24 * c)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
+
+                    Rectangle().fill(Color.white.opacity(0.18)).frame(width: 0.5, height: 12 * c)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        savedScale = clampedScale(savedScale + 0.10)
+                    } label: {
+                        Text("A+")
+                            .font(.system(size: 11 * c, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 26 * c, height: 24 * c)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
+                }
+                .background(Color.white.opacity(0.10), in: Capsule())
+
+                .disabled(docked)
+                Spacer(minLength: 0)
+
+                // System full IME handoff button
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    composeFocused = false
+                    onSwitchToIME()
+                } label: {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 11.5 * c, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .frame(width: 28 * c, height: 24 * c)
+                        .background(Color.white.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
+                .accessibilityLabel(L10n.text("Switch to System Keyboard"))
+
+                // Pure SwiftUI Hide Button (never blocked by gesture recognizers)
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    composeFocused = false
+                    controller.releaseAll()
+                    onDismiss()
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.system(size: 13 * c, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .frame(width: 34 * c, height: 26 * c)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                }
+                .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
+                .accessibilityLabel(L10n.text("Hide Keyboard"))
+            }
+            .frame(width: innerWidth)
+            .overlay {
                 if !docked {
-                    // Floating keyboard keeps its original drag target.
+                    // Keep the drag gesture clear of the buttons on both sides.
                     HStack(spacing: 6) {
                         Capsule()
                             .fill(Color.white.opacity(0.36))
                             .frame(width: 36, height: 4.5)
                             .padding(.vertical, 6)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .frame(width: innerWidth < 260 ? 36 : 52, height: 28)
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -236,99 +342,6 @@ struct SillVirtualKeyboardView: View {
                     }
                 }
 
-                // Inline IME compose toggle pill
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.9)) {
-                        showCompose.toggle()
-                    }
-                    if showCompose {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            composeFocused = true
-                        }
-                    } else {
-                        composeFocused = false
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "character.bubble")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(L10n.text("Compose"))
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                    }
-                    .foregroundStyle(showCompose ? .white : .white.opacity(0.88))
-                    .padding(.horizontal, 9)
-                    .frame(height: 24)
-                    .background(showCompose ? Color.accentColor : Color.white.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
-
-                // Size steppers A- / A+
-                HStack(spacing: 2) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        savedScale = clampedScale(savedScale - 0.10)
-                    } label: {
-                        Text("A-")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 26, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
-
-                    Rectangle().fill(Color.white.opacity(0.18)).frame(width: 0.5, height: 12)
-
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        savedScale = clampedScale(savedScale + 0.10)
-                    } label: {
-                        Text("A+")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 26, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
-                }
-                .background(Color.white.opacity(0.10), in: Capsule())
-
-                .disabled(docked)
-                if docked { Spacer(minLength: 0) }
-
-                // System full IME handoff button
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    composeFocused = false
-                    onSwitchToIME()
-                } label: {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.88))
-                        .frame(width: 28, height: 24)
-                        .background(Color.white.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
-                .accessibilityLabel(L10n.text("Switch to System Keyboard"))
-
-                // Pure SwiftUI Hide Button (never blocked by gesture recognizers)
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    composeFocused = false
-                    controller.releaseAll()
-                    onDismiss()
-                } label: {
-                    Image(systemName: "keyboard.chevron.compact.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.95))
-                        .frame(width: 34, height: 26)
-                        .background(Color.white.opacity(0.16), in: Capsule())
-                }
-                .buttonStyle(ApplePressButtonStyle(reduceMotion: reduceMotion))
-                .accessibilityLabel(L10n.text("Hide Keyboard"))
-            }
-            .frame(width: innerWidth)
-            .overlay {
                 if docked {
                     Capsule()
                         .fill(Color.white.opacity(0.36))
@@ -353,7 +366,7 @@ struct SillVirtualKeyboardView: View {
                 }
                 .padding(.vertical, 1)
             }
-            .frame(width: innerWidth)
+            .frame(width: innerWidth, height: max(24 * s, 22) + 2)
         }
     }
 
@@ -507,6 +520,7 @@ struct SillVirtualKeyboardView: View {
             cornerRadius: radius,
             uiScale: uiScale,
             compact: compact,
+            showPreview: keyPreview,
             reduceMotion: reduceMotion
         )
     }
@@ -581,9 +595,34 @@ private struct AppleFloatingKeycap: View {
     let cornerRadius: CGFloat
     let uiScale: CGFloat
     let compact: Bool
+    let showPreview: Bool
     let reduceMotion: Bool
 
     @State private var isTouchDown = false
+    @State private var previewText: String?
+    @State private var previewID = 0
+
+    private var characterBubble: some View {
+        ZStack {
+            if showPreview, let text = previewText {
+                Text(text)
+                    .font(.system(size: 27, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: max(width + 10, 36), height: 46)
+                    .background(Color(white: 0.32), in: RoundedRectangle(cornerRadius: 10))
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                    .transition(reduceMotion ? .identity : .scale(scale: 0.68, anchor: .bottom).combined(with: .opacity))
+                    .task(id: previewID) {
+                        do { try await Task.sleep(nanoseconds: 155_000_000) } catch { return }
+                        previewText = nil
+                    }
+            }
+        }
+        .offset(y: -49)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.075), value: previewText)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     private var isActiveModifier: Bool {
         controller.activeModifiers.contains(spec.code)
@@ -632,12 +671,17 @@ private struct AppleFloatingKeycap: View {
         .shadow(color: Color.black.opacity(isPressed ? 0.10 : 0.30), radius: 0, x: 0, y: 1)
         .scaleEffect(isPressed && !reduceMotion ? 0.96 : 1.0)
         .animation(reduceMotion ? nil : .spring(response: 0.14, dampingFraction: 0.9), value: isPressed)
+        .overlay(alignment: .top) { characterBubble }
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
                     guard !isTouchDown else { return }
                     isTouchDown = true
+                    if showPreview, let text = spec.preview(uppercase: controller.displaysUppercaseLetters, shifted: controller.isShifted) {
+                        previewID &+= 1
+                        previewText = text
+                    }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     switch spec.kind {
                     case .capsLock:

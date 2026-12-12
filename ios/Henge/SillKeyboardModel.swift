@@ -89,6 +89,12 @@ struct SillKeySpec: Identifiable, Equatable {
     let weight: Double
     let kind: SillKeyKind
 
+    func preview(uppercase: Bool, shifted: Bool) -> String? {
+        guard kind == .standard, label.count == 1 else { return nil }
+        if isLetter { return uppercase ? label.uppercased() : label.lowercased() }
+        return shifted ? shiftedLabel ?? label : label
+    }
+
     var isLetter: Bool {
         label.count == 1 && label.unicodeScalars.first.map { CharacterSet.letters.contains($0) } == true
     }
