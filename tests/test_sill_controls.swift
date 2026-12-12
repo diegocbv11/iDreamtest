@@ -120,6 +120,9 @@ struct SillControlsTests {
         }
         for mode in [TrackpadTouchMode.directPointer, .trackpad] {
             let count = mode == .directPointer ? 1 : 2
+            let tuned = SillTouchEngine.guestScroll(0.6, osName: "macOS 27.2")
+            expect(scrollTravel(mode, count, tuned) < scrollTravel(mode, count, 0.6), "27.2 slows touch scrolling")
+            expect(SillTouchEngine.guestScroll(0.6, osName: "macOS Sonoma 14.6.1") == 0.6, "Sonoma unchanged")
             let slow = scrollTravel(mode, count, 0.2)
             let normal = scrollTravel(mode, count, 0.6)
             let original = scrollTravel(mode, count, 1)

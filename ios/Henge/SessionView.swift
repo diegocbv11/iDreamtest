@@ -173,7 +173,7 @@ struct SessionView: View {
                         pointerSpeed: mouseSpeed,
                         scrollSpeed: scrollSpeed,
                         reverseScrolling: reverseScrolling,
-                        scrollFactor: Device.isPad ? 1 : touchScroll,
+                        scrollFactor: Device.isPad ? 1 : SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
                         onToggleHud: toggleControlsFromGesture
                     )
                     .frame(width: layout.touch.width, height: layout.touch.height)
@@ -331,6 +331,7 @@ struct SessionView: View {
         .onChange(of: confirmStop) { showing in
             if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll(); sillKeyboard.releaseAll() }
         }
+        .onChange(of: earlyCooling) { _ in applyHostHeat(ProcessInfo.processInfo.thermalState) }
         .onChange(of: scrollSpeed) { value in HardwareMouse.shared.updateScrollSpeed(value) }
         .onChange(of: cursorScale) { _ in applyCursor() }
         .onChange(of: sharpCursor) { _ in applyCursor() }
@@ -502,7 +503,7 @@ struct SessionView: View {
                     pointerSpeed: mouseSpeed,
                     scrollSpeed: scrollSpeed,
                     reverseScrolling: reverseScrolling,
-                    scrollFactor: Device.isPad ? 1 : touchScroll,
+                    scrollFactor: Device.isPad ? 1 : SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
                     onToggleHud: toggleControlsFromGesture
                 )
                 if compact {
@@ -859,8 +860,14 @@ struct SessionView: View {
     }
 
     private func applyHostHeat(_ state: ProcessInfo.ThermalState) {
-        let high = state == .serious || state == .critical || (earlyCooling && state == .fair)
-        henge_vm_set_host_thermal_pressure(high ? 1 : 0)
+        let level: Int32
+        switch state {
+        case .critical: level = 3
+        case .serious: level = 2
+        case .fair where earlyCooling: level = 1
+        default: level = 0
+        }
+        henge_vm_set_host_thermal_pressure(level)
         thermalState = state
         HengeLog.log("session", "thermal state: \(Self.thermalLabel(state))")
     }

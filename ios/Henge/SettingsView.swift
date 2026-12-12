@@ -168,7 +168,7 @@ struct SettingsView: View {
                         Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
                         Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)
                         Toggle("Reduzir atividade ao começar a aquecer", isOn: $earlyCooling)
-                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra. O controle térmico não muda a taxa de atualização.")
+                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra. O limite temporário é de 24 fps em estado sério e 15 fps em estado crítico. A opção de resfriamento antecipado limita a 60 fps ao começar a aquecer.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }

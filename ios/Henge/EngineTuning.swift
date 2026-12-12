@@ -43,6 +43,7 @@ enum EngineTuning {
         if d.bool(forKey: wfiSpinKey) { env["HV_WFI_SPIN"] = "50" }
         if d.object(forKey: fastFlushKey) as? Bool == false { env["HV_FLUSH"] = "0" }
 #endif
+        if requested == 30 { env["HV_QOS"] = "balanced" }
         if d.bool(forKey: pCoreQosKey) { env["HV_QOS"] = "ui" }
         let docs = documents ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         // GPU command trace: on while Documents/trace-on exists (it is checked every frame, so it can be toggled live).

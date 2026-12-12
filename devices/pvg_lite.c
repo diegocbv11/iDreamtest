@@ -389,6 +389,7 @@ uint64_t hv_pvg_lite_task_objects(HvPvgLite *p, uint32_t task) {
     return p->task_objects[task];
 }
 
+uint32_t hv_pvg_lite_refresh_hz(HvPvgLite *p) { return p->refresh_hz; }
 int hv_pvg_lite_old_driver(HvPvgLite *p) { return p->old_driver; }
 
 /* A stamp Metal finished: the guest sees it and the next poll raises the interrupt. */

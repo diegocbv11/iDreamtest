@@ -74,6 +74,7 @@ static BOOL cursor_sharp(void) {
 #include <string.h>
 
 #include "pvg_lite.h"
+#include "presentation_rate.h"
 #include "pvg_page_runs.h"
 #include "pvg_shared_planes.h"
 #include "pvg_command_copy.h"
@@ -218,6 +219,8 @@ enum { OBJ_BUFFER = 1, OBJ_TEXTURE = 2, OBJ_FUNCTION = 6, OBJ_SERIALIZED = 7, OB
     dispatch_queue_t presenter;
     os_unfair_lock screen_lock; /* what to show, and the pointer as the presenter reads it */
     id<MTLTexture> screen_tex;
+    unsigned selected_hz;
+    double last_present_start;
     BOOL screen_half, screen_dirty, presenter_running;
     BOOL drawable_retry_pending;
     double drawable_retry_cooldown; /* fresh work coalesces one wake at its expiry */
@@ -2556,9 +2559,20 @@ static NSString *const screen_shaders = @"#include <metal_stdlib>\n"
 - (void)presentLoop {
     for (;;) @autoreleasepool {
         os_unfair_lock_lock(&screen_lock);
-        if (!screen_dirty || !layer) {
+        if (atomic_load(&stopping) || !screen_dirty || !layer) {
             presenter_running = NO;
             os_unfair_lock_unlock(&screen_lock);
+            return;
+        }
+        // Keep one pending presenter and take the latest texture after the delay.
+        // Never block the guest worker or wake for an unchanged screen.
+        double start = now_seconds();
+        unsigned hz = hv_present_hz(selected_hz, hv_host_heat_level());
+        double delay = last_present_start + 1.0 / hz - start;
+        if (hz < 120 && delay > 0) {
+            os_unfair_lock_unlock(&screen_lock);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                           presenter, ^{ [self presentLoop]; });
             return;
         }
         screen_dirty = NO;
@@ -2692,6 +2706,7 @@ static NSString *const screen_shaders = @"#include <metal_stdlib>\n"
         if (layer_generation == generation && layer == target) {
             [cb presentDrawable:drawable];
             [cb commit];
+            last_present_start = start;
             gpu_frames++;
         } else {
             screen_dirty = YES;
@@ -2795,6 +2810,7 @@ HvPvgMetal *hv_pvg_metal_create(HvPvgLite *lite) {
         if (proto) class_addProtocol([HvContext class], proto);
         HvReplay *r = [HvReplay new];
         r->lite = lite;
+        r->selected_hz = hv_pvg_lite_refresh_hz(lite);
         r->completions = dispatch_group_create();
         r->device = dev;
         r->queue = [dev newCommandQueueWithMaxCommandBufferCount:64];

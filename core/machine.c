@@ -23,12 +23,14 @@ static uint64_t next_instance_id;
 
 int hv_knob[HV_K_COUNT];
 static int host_thermal_pressure;
-int hv_host_hot(void) {
+int hv_host_hot(void) { return hv_host_heat_level() != 0; }
+
+int hv_host_heat_level(void) {
     return __atomic_load_n(&host_thermal_pressure, __ATOMIC_RELAXED);
 }
 
 void hv_set_host_thermal_pressure(int high) {
-    __atomic_store_n(&host_thermal_pressure, !!high, __ATOMIC_RELAXED);
+    __atomic_store_n(&host_thermal_pressure, high, __ATOMIC_RELAXED);
 }
 static const char *const hv_knob_names[HV_K_COUNT] = {"HV_NO_RAS", "HV_SUPERBLOCKS", "HV_GROUPS", "HV_WFI_SPIN", "HV_FLUSH", "HV_K1", "HV_K2", "HV_K3", "HV_TLBT", "HV_JIT_CAP", "HV_RECHECK", "HV_SYNC_WAIT", "HV_SWITCH_FLUSH", "HV_RANGE_DROP", "HV_MOVIMM", "HV_PREDSTAT", "HV_WALK_LOG", "HV_HOIST_CHECK", "HV_IJC_PAGES", "HV_DNS_PROXY"};
 

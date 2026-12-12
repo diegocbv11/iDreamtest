@@ -94,6 +94,10 @@ final class SillTouchEngine {
     private(set) var directScrolling = false
     static let scrollFactorKey = "duo.touchScrollFactor"
     static let defaultScrollFactor = 0.60
+    static func guestScroll(_ value: Double, osName: String?) -> Double {
+        guard let name = osName, name == "macOS 27.2" || name.hasPrefix("macOS 27.2.") else { return value }
+        return max(0.2, 0.2 + (value - 0.2) * 0.625)
+    }
     private var scrollRemainder = CGPoint.zero
     private var scrollOffset = CGPoint.zero
     private var lastScrollTime: TimeInterval?

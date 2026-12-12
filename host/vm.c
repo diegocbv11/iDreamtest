@@ -447,7 +447,8 @@ void hv_vm_cpu_qos(void) {
     if (q && !strcmp(q, "ui")) c = QOS_CLASS_USER_INTERACTIVE;
     else if (q && !strcmp(q, "init")) c = QOS_CLASS_USER_INITIATED;
     else if (q && !strcmp(q, "default")) c = QOS_CLASS_DEFAULT;
-    if (c != QOS_CLASS_DEFAULT) pthread_set_qos_class_self_np(c, 0);
+    if (q && !strcmp(q, "balanced")) pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0);
+    else if (c != QOS_CLASS_DEFAULT) pthread_set_qos_class_self_np(c, 0);
 }
 
 /* CPUs 1 and up: run whenever PSCI CPU_ON starts them; the machine stops with CPU 0. */
