@@ -50,6 +50,8 @@ jobs:
       - name: Test display tuning
         working-directory: Henge
         run: |
+          clang -std=c11 -Wall -Wextra -Werror -Icore tests/test_idle_wait.c -o "$RUNNER_TEMP/idle"
+          "$RUNNER_TEMP/idle"
           make test-sill-controls build/test_virtual_mac_memory
           build/test_virtual_mac_memory
           make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs
