@@ -50,8 +50,10 @@ struct SessionView: View {
     @State private var closed = false
     @State private var controlsHidden = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var docked: Bool {
-        tableMode && folded && keyboard == .sill && !display.isExternal
+        tableMode && folded && !display.isExternal
     }
 
     private func applyCursor() {
@@ -87,6 +89,10 @@ struct SessionView: View {
     }
 
     private func toggleControlsFromGesture() {
+        if docked {
+            toggleSillKeyboard()
+            return
+        }
         var hidden = controlsHidden
         var kb = keyboard
         var hint = showRevealHint
@@ -102,7 +108,7 @@ struct SessionView: View {
     private func toggleSillKeyboard() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if keyboard == .none {
-            controlsHidden = false
+            if !docked { controlsHidden = false }
             keyboard = .sill
         } else {
             sillKeyboard.releaseAll()
@@ -157,6 +163,8 @@ struct SessionView: View {
                         }
                     }
                     .position(x: layout.screen.midX, y: layout.screen.midY)
+                    .frame(width: full.width, height: docked ? full.height / 2 : full.height, alignment: .topLeading)
+                    .clipped()
                 if state != 2 {
                     Trackpad(
                         touchMode: touchMode,
@@ -190,9 +198,16 @@ struct SessionView: View {
                         )
                         .frame(width: full.width, height: docked ? full.height / 2 : full.height)
                         .offset(y: docked ? full.height / 2 : 0)
+                        .transition(docked && !reduceMotion ? .offset(y: 12).combined(with: .opacity) : .identity)
                         .zIndex(15)
                     }
-                    if !layout.fillsPhone {
+                    if docked {
+                        if keyboard == .none {
+                            uprightControls(layout)
+                                .transition(.opacity)
+                                .zIndex(10)
+                        }
+                    } else if !layout.fillsPhone {
                         uprightControls(layout)
                             .allowsHitTesting(keyboard != .sill)
                             .zIndex(10)
@@ -250,6 +265,7 @@ struct SessionView: View {
             }
             .frame(width: full.width, height: full.height)
             .ignoresSafeArea()
+            .animation(docked && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: keyboard)
             .animation(.easeInOut(duration: 0.24), value: zoomed)
             .animation(.easeInOut(duration: 0.22), value: controlsHidden)
             .animation(.easeInOut(duration: 0.25), value: showRevealHint)
@@ -368,14 +384,23 @@ struct SessionView: View {
             self.insets = insets
             let big = full.height >= 600 // an iPad on its side, or a window on one
             if docked {
-                let height = min(full.height / 2, full.width / aspect)
-                let width = height * aspect
-                screen = CGRect(x: (full.width - width) / 2, y: (full.height / 2 - height) / 2,
-                                width: width, height: height)
-                touch = direct ? screen : CGRect(x: 0, y: 0, width: full.width, height: full.height / 2)
+                let half = full.height / 2
+                let fitted = SessionHUDPolicy.tableScreen(full: full, aspect: aspect)
+                if zoomed {
+                    let width = fitted.width * 1.5
+                    let height = fitted.height * 1.5
+                    screen = CGRect(x: min(0, max(full.width - width, full.width / 2 - centre.x * width)),
+                                    y: min(0, max(half - height, half / 2 - centre.y * height)),
+                                    width: width, height: height)
+                } else {
+                    screen = fitted
+                }
+                let top = CGRect(x: 0, y: 0, width: full.width, height: half)
+                touch = direct ? screen.intersection(top) : top
                 fillsPhone = true
-                toolsY = 0
-                pad = .zero
+                toolsY = half + 6
+                pad = CGRect(x: 8, y: half + 66, width: max(1, full.width - 16),
+                             height: max(1, half - 66 - insets.bottom))
             } else if zoomed {
                 // Upright, as tall as the device. On its side, bigger than it fits: a big screen needs less.
                 let height = landscape ? full.height * (big ? 1.5 : 2) : max(full.height - insets.bottom, full.width / aspect)
@@ -437,17 +462,20 @@ struct SessionView: View {
     // MARK: Upright
 
     @ViewBuilder private func uprightControls(_ layout: Layout) -> some View {
-        if keyboard == .none && !controlsHidden {
+        if keyboard == .none && (!controlsHidden || docked) {
             HStack {
-                tool("eye.slash", L10n.text("Hide Controls")) { hideControls() }
-                Spacer()
+                if !docked {
+                    tool("eye.slash", L10n.text("Hide Controls")) { hideControls() }
+                    Spacer()
+                }
                 tool("keyboard", L10n.text("Keyboard"), tint: Desk.text) { toggleSillKeyboard() }
                 Spacer()
                 pasteTool
                 Spacer()
                 touchModeSwitch(onGlass: false)
                 Spacer()
-                tool("plus.magnifyingglass", L10n.text("Zoom In")) { zoomed = true }
+                tool(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass",
+                     zoomed ? L10n.text("Reset Zoom") : L10n.text("Zoom In")) { zoomed.toggle() }
                 Spacer()
                 tool("info.circle", L10n.text("Details")) { showDetails = true }
                 Spacer()

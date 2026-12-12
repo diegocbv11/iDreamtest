@@ -185,6 +185,7 @@ enum { OBJ_BUFFER = 1, OBJ_TEXTURE = 2, OBJ_FUNCTION = 6, OBJ_SERIALIZED = 7, OB
     dispatch_group_t completions;
     id<MTLCommandBuffer> last_cb;
     NSMutableData *command_cache; /* serial worker only */
+    NSCache<NSData *, id<MTLLibrary>> *shader_libraries; /* scoped to this replay and Metal device */
     double encode_time, gpu_wait_time;
     BOOL pipeline_set; /* in the open encoder */
     BOOL tess_factors; /* so is a tessellation factor buffer */
@@ -488,8 +489,19 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
     }
     struct __attribute__((packed)) { uint64_t off; uint32_t len; uint32_t tag, size; } h;
     if (hv_pvg_lite_task_read(lite, task, at, &h, sizeof h)) return nil;
+    if (!h.len) return nil;
     NSMutableData *lib = [NSMutableData dataWithLength:h.len];
     if (hv_pvg_lite_task_read(lite, task, h.off, lib.mutableBytes, h.len)) return nil;
+    // Shared macOS frameworks submit identical shaders across applications.
+    // Match all original bytes, never a guest address. Keep a fresh function
+    // for each guest object, and skip caching diagnostic captures.
+    const char *dump = getenv("HV_SHADER_DUMP");
+    BOOL reuse = h.len <= 512 * 1024 && dump && !atoi(dump) && !hv_pvg_trace_on();
+    if (reuse) {
+        id<MTLLibrary> cached = [shader_libraries objectForKey:lib];
+        NSString *name = cached.functionNames.firstObject;
+        if (name) return [cached newFunctionWithName:name];
+    }
     /* iOS 17 refuses macOS's libraries as they are (a macOS 15 build, AIR 2.7): relabelled as iOS 17 ones
        (devices/metallib.c), header and the bitcode's target, it loads them. Stage 1 (the header alone) is not
        tried after the library as sent: iOS 17 loads such a library, but every pipeline made from it then fails
@@ -545,7 +557,18 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
             [lib writeToFile:[dir stringByAppendingPathComponent:name] atomically:NO];
         }
     }
-    return [library newFunctionWithName:library.functionNames.firstObject];
+    NSString *functionName = library.functionNames.firstObject;
+    if (!functionName) return nil;
+    id<MTLFunction> function = [library newFunctionWithName:functionName];
+    if (reuse && function) {
+        if (!shader_libraries) {
+            shader_libraries = [NSCache new];
+            shader_libraries.countLimit = 96;
+            shader_libraries.totalCostLimit = 4 * 1024 * 1024;
+        }
+        [shader_libraries setObject:library forKey:[lib copy] cost:h.len];
+    }
+    return function;
 }
 
 - (id)makeSerialized:(uint64_t)at length:(uint32_t)size task:(uint32_t)task {
@@ -2829,6 +2852,7 @@ void hv_pvg_metal_destroy(HvPvgMetal *m) {
             r->cursor_tex = nil;
             r->last_cb = nil;
             r->command_cache = nil;
+            r->shader_libraries = nil;
             r->readback = r->test_readback = nil;
             free(r->frame); r->frame = NULL;
             free(r->base); r->base = NULL;
@@ -2927,7 +2951,8 @@ uint64_t hv_pvg_metal_gpu_frames(HvPvgMetal *m) {
 }
 
 void hv_pvg_metal_cursor_moved(HvPvgMetal *m) {
-    if (!m) return;
+    // Switching styles explicitly requests a redraw, even if the pointer was hidden.
+    if (!m || atomic_load_explicit(&hv_cursor_hidden, memory_order_relaxed)) return;
     HvReplay *r = (__bridge HvReplay *)m;
     if ([r hasDisplayLayer]) { /* no need to queue behind the guest's GPU work */
         [r screenChanged];

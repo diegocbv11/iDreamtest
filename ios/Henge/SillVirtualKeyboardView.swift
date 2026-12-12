@@ -202,39 +202,39 @@ struct SillVirtualKeyboardView: View {
         VStack(spacing: 4) {
             // Top bar: Grabber handle (drag to move, double-tap to reset), resize pills, IME compose & Hide
             HStack(spacing: 6) {
-                // Drag handle region occupies left/center grabber space
-                HStack(spacing: 6) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.36))
-                        .frame(width: 36, height: 4.5)
-                        .padding(.vertical, 6)
-                }
-                .frame(maxWidth: .infinity, minHeight: 28)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                        .updating($dragDelta) { value, state, transaction in
-                            transaction.disablesAnimations = true
-                            state = value.translation
+                if !docked {
+                    // Floating keyboard keeps its original drag target.
+                    HStack(spacing: 6) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.36))
+                            .frame(width: 36, height: 4.5)
+                            .padding(.vertical, 6)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .updating($dragDelta) { value, state, transaction in
+                                transaction.disablesAnimations = true
+                                state = value.translation
+                            }
+                            .onEnded { value in
+                                let left = horizontalBounds.lowerBound
+                                let right = horizontalBounds.upperBound
+                                let start = min(max(normX * containerSize.width, left), right)
+                                normX = min(max(start + value.translation.width, left), right) / max(containerSize.width, 1)
+                                normY = min(max((normY * containerSize.height + value.translation.height) / max(containerSize.height, 1), 0.15), 0.94)
+                            }
+                    )
+                    .onTapGesture(count: 2) {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88)) {
+                            normX = 0.50
+                            normY = 0.83
+                            savedScale = 0.88
                         }
-                        .onEnded { value in
-                            let left = horizontalBounds.lowerBound
-                            let right = horizontalBounds.upperBound
-                            let start = min(max(normX * containerSize.width, left), right)
-                            normX = min(max(start + value.translation.width, left), right) / max(containerSize.width, 1)
-                            normY = min(max((normY * containerSize.height + value.translation.height) / max(containerSize.height, 1), 0.15), 0.94)
-                        }
-                )
-                .onTapGesture(count: 2) {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88)) {
-                        normX = 0.50
-                        normY = 0.83
-                        savedScale = 0.88
                     }
                 }
-
-                .allowsHitTesting(!docked)
 
                 // Inline IME compose toggle pill
                 Button {
@@ -294,6 +294,7 @@ struct SillVirtualKeyboardView: View {
                 .background(Color.white.opacity(0.10), in: Capsule())
 
                 .disabled(docked)
+                if docked { Spacer(minLength: 0) }
 
                 // System full IME handoff button
                 Button {
@@ -327,6 +328,14 @@ struct SillVirtualKeyboardView: View {
                 .accessibilityLabel(L10n.text("Hide Keyboard"))
             }
             .frame(width: innerWidth)
+            .overlay {
+                if docked {
+                    Capsule()
+                        .fill(Color.white.opacity(0.36))
+                        .frame(width: 36, height: 4.5)
+                        .allowsHitTesting(false)
+                }
+            }
 
             // Scrollable Mac shortcuts strip
             ScrollView(.horizontal, showsIndicators: false) {

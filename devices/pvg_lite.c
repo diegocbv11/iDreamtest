@@ -38,17 +38,18 @@
 #include <mach/mach_time.h>
 
 int hv_pvg_trace_on(void) {
-    static const char *tf;
-    static int read, on;
+    static _Atomic int on;
     static _Atomic uint64_t next;
-    if (!read) read = 1, tf = getenv("HV_PVG_TRACE_FILE");
-    if (!tf) return 0;
     uint64_t now = mach_absolute_time();
-    if (now >= atomic_load_explicit(&next, memory_order_relaxed)) {
-        on = access(tf, F_OK) == 0;
-        atomic_store_explicit(&next, now + 2400000, memory_order_relaxed); /* 100 ms of 24 MHz ticks */
+    uint64_t deadline = atomic_load_explicit(&next, memory_order_relaxed);
+    if (now >= deadline && atomic_compare_exchange_strong_explicit(
+            &next, &deadline, now + 2400000, memory_order_relaxed, memory_order_relaxed)) {
+        // EngineTuning reapplies the environment on restart. Do not retain
+        // getenv storage across sessions or race other trace readers.
+        const char *tf = getenv("HV_PVG_TRACE_FILE");
+        atomic_store_explicit(&on, tf && access(tf, F_OK) == 0, memory_order_relaxed);
     }
-    return on;
+    return atomic_load_explicit(&on, memory_order_relaxed);
 }
 
 #include <stdio.h>

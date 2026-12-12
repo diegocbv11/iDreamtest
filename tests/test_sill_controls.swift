@@ -212,6 +212,13 @@ struct SillControlsTests {
 
         // 4. Direct Touch Pointer mode (Sill full-screen style): Port 3 USB absolute pointer + synthetic MT2 scroll.
         let screenRect = CGRect(x: 100, y: 50, width: 800, height: 600)
+        for size in [CGSize(width: 960, height: 1320), CGSize(width: 800, height: 1300), CGSize(width: 1000, height: 1200)] {
+            let frame = SessionHUDPolicy.tableScreen(full: size, aspect: 1920.0 / 1320.0)
+            expect(frame.minY == 0, "Desk display touches the upper edge")
+            expect(frame.maxY <= size.height / 2, "Display stays above keyboard and trackpad")
+            expect(abs(frame.midX - size.width / 2) < 0.01, "Centered horizontally")
+            expect(abs(frame.width / frame.height - 1920.0 / 1320.0) < 0.001, "No distortion")
+        }
         let panel = CGRect(x: 40, y: 12, width: 960, height: 660)
         for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             let pt = CGPoint(x: panel.minX + CGFloat(x) * panel.width, y: panel.minY + CGFloat(y) * panel.height)
