@@ -16,6 +16,9 @@ jobs:
         run: |
           brew install xcodegen
           rustup target add aarch64-apple-ios
+          # Swift 6.3 cannot resolve a module and enum both named StikJIT in
+          # a textual interface. Keep its native module on this older runner.
+          sed -i '' -e 's/BUILD_LIBRARY_FOR_DISTRIBUTION=YES/BUILD_LIBRARY_FOR_DISTRIBUTION=NO/' -e 's/-create-xcframework /-create-xcframework -allow-internal-distribution /' ios/scripts/localdev/build.sh
           bash ios/scripts/localdev/build.sh "$RUNNER_TEMP/StikJIT.xcframework"
       - name: Check extension with the rebuilt dependency
         run: |
