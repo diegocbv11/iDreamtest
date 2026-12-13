@@ -318,59 +318,6 @@ struct SillControlsTests {
         let done = cursor.touchesEnded([0], tapsClick: true, tsMs: 2170, now: 2.17)
         expect(!hasClick(done.actions) && ys(done.actions, phase: 2).count == 1, "Resumed motion ends without clicking")
 
-        // Tabletop trackpad. Keep two stable sensor contacts even when the
-        // physical fingers are nearly aligned, one moves first or one exits.
-        func deskPoint(_ id: Int, _ x: CGFloat, _ y: CGFloat, _ t: Double) -> SillTouchSample {
-            let pt = CGPoint(x: x, y: y)
-            return SillTouchSample(token: id, location: pt, previousLocation: pt, timestamp: t)
-        }
-        for hz in [30, 60, 120] {
-            let pad = SillTouchEngine(mode: .trackpad)
-            _ = pad.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1, tabletop: true)
-            let first = ys(movePair(pad, two(340), at: 1 + 1 / Double(hz), factor: 0.6))
-            expect(first.count == 2 && first[0] == first[1] && first[0] < middle,
-                   "Two coherent scroll contacts at \(hz) Hz")
-            let edge = pad.touchesEnded([0], tapsClick: true, tsMs: 1050, now: 1.05, suppressTap: true)
-            expect(ys(edge.actions, phase: 2).count == 2 && pad.activeFingerCount == 1 && !hasClick(edge.actions),
-                   "Edge lift releases both guest contacts and keeps the remaining physical finger")
-            _ = pad.touchesBegan([deskPoint(2, 521, 366, 1.07)], viewSize: viewSize,
-                                 tapsClick: true, now: 1.07, tabletop: true)
-            let again = movePair(pad, [deskPoint(1, 520, 328, 1.10), deskPoint(2, 521, 354, 1.10)], at: 1.10)
-            let xs = again.compactMap { action -> Int32? in
-                if case let .hidTouch(_, 1, x, _, _) = action { return x }
-                return nil
-            }
-            let rejoined = ys(again)
-            expect(xs.count == 2 && abs(xs[1] - xs[0]) >= 700 && rejoined[0] == rejoined[1],
-                   "Staggered replacement fingers keep a stable span and immediately scroll")
-            let back = ys(movePair(pad, [deskPoint(1, 520, 338, 1.12), deskPoint(2, 521, 364, 1.12)], at: 1.12))
-            expect(back.count == 2 && rejoined.count == 2 && back[0] > rejoined[0],
-                   "Direction reverses without momentum from the old pair")
-            let stop = pad.touchesEnded([1, 2], tapsClick: true, tsMs: 1150, now: 1.15)
-            expect(!hasClick(stop.actions) && pad.activeFingerCount == 0, "No click at the end of a rejoined scroll")
-        }
-        do {
-            let pad = SillTouchEngine(mode: .trackpad)
-            _ = pad.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1, tabletop: true)
-            let short = pad.touchesEnded([0, 1], finalSamples: two(320), tapsClick: true, tsMs: 1040,
-                                         now: 1.04, scrollFactor: 0.4)
-            let travel = ys(short.actions)
-            expect(travel.count == 2 && middle - travel[0] > 0 && middle - travel[0] <= 100 &&
-                   ys(short.actions, phase: 2).count == 2 && !hasClick(short.actions),
-                   "Short parallel swipe with only a lift packet is bounded by the user's speed")
-            _ = pad.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 2, tabletop: true)
-            _ = pad.touchesEnded([1], tapsClick: true, tsMs: 2020, now: 2.02, suppressTap: true)
-            let last = pad.touchesEnded([0], tapsClick: true, tsMs: 2040, now: 2.04)
-            expect(!hasClick(last.actions), "Outside lift cannot produce a secondary click")
-            _ = pad.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 3, tabletop: true)
-            let tap = pad.touchesEnded([0, 1], finalSamples: two(349), tapsClick: true, tsMs: 3050, now: 3.05)
-            expect(tap.actions.contains(.mouseButton(button: 1, down: true)) && ys(tap.actions).isEmpty,
-                   "A normal tabletop two-finger tap still right-clicks")
-            _ = pad.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 4, tabletop: true)
-            let pinch = ys(movePair(pad, [sample(0, 330), sample(1, 370)], at: 4.02))
-            expect(pinch.count == 2 && pinch[0] < middle && pinch[1] > middle, "A genuine pinch is preserved on the pad")
-        }
-
         let zoom = SillTouchEngine(mode: .trackpad)
         _ = zoom.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
         let spread = ys(movePair(zoom, [sample(0, 330), sample(1, 370)], at: 1.02))

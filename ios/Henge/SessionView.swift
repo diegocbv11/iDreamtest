@@ -195,7 +195,6 @@ struct SessionView: View {
                 if state != 2 {
                     Trackpad(
                         acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
-                        tabletop: docked,
                         onContact: { selectSurface(lower: false) },
                         touchMode: touchMode,
                         screenRect: layout.screen.offsetBy(dx: -layout.touch.minX, dy: -layout.touch.minY),
@@ -543,7 +542,6 @@ struct SessionView: View {
                 .position(x: deck.keyboard.midX, y: deck.keyboard.midY)
             Trackpad(
                 acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
-                tabletop: true,
                 notebookReference: CGSize(width: max(layout.full.width, layout.full.height),
                                           height: min(layout.full.width, layout.full.height)),
                 onContact: { selectSurface(lower: true) },
@@ -603,7 +601,6 @@ struct SessionView: View {
             ZStack {
                 Trackpad(
                     acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
-                    tabletop: docked,
                     touchMode: touchMode,
                     pointerSpeed: mouseSpeed,
                     scrollSpeed: scrollSpeed,
@@ -1228,6 +1225,13 @@ struct SessionView: View {
         if rc != 0 {
             error = String(cString: buffer)
             return
+        }
+        // Publish the running state before accessory registration and disk
+        // metadata writes. Give the input surfaces a turn on the main actor.
+        state = henge_vm_state()
+        if state == 1 {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
         }
         LocationForwarder.shared.start()
         MdnsBridge.shared.start()

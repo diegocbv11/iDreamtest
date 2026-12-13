@@ -249,13 +249,15 @@ static uint64_t tick_locked(HvMachine *m, HvCpu *cpu) {
     uint64_t deadline = hv_timer_update(b->gic, cpu);
     if (cpu->index != 0) return deadline; /* the others only have their own timers to look after */
     hv_pl031_tick(b->rtc);
+    /* Deliver pending input before network, display and startup disk work.
+       Still on CPU 0 under the device lock, with no extra polling thread. */
+    hv_xhci_poll(b->usb);
+    hv_virtio_input_poll(b->keyboard);
+    hv_virtio_input_poll(b->mouse);
     if (b->poll) b->poll();
     hv_pvg_lite_poll(b->pvg);
     hv_virtio_blk_poll(b->root_blk);
     hv_virtio_blk_poll(b->aux_blk);
-    hv_xhci_poll(b->usb);
-    hv_virtio_input_poll(b->keyboard);
-    hv_virtio_input_poll(b->mouse);
     hv_virtio_snd_poll(b->snd);
     hv_virtio_usb_poll(b->vusb);
     hv_virtio_balloon_poll(b->balloon);

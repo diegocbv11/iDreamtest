@@ -93,6 +93,22 @@ static void drain(HvXhci *x, int dev, unsigned slots, unsigned stride) {
     hv_xhci_poll(x);
 }
 
+static void first_key(void) {
+    HvXhci x = {.m = &machine};
+    pthread_mutex_init(&x.mu, NULL);
+    hv_xhci_key(&x, 4, 1);
+    hv_xhci_key(&x, 4, 0);
+    hv_xhci_poll(&x);
+    assert(!x.delivered);
+    drain(&x, 0, 2, 8);
+    const uint8_t *out = (const uint8_t *)guest + 0x2000;
+    assert(x.delivered == 2 && out[2] == 4 && out[10] == 0);
+    hv_xhci_poll(&x);
+    assert(x.delivered == 2);
+    pthread_mutex_destroy(&x.mu);
+    puts("First key: press and release delivered once on first ready poll");
+}
+
 static unsigned sample_ms(const uint8_t *r) {
     return (r[9] >> 3) | ((unsigned)r[10] << 5) | ((unsigned)r[11] << 13);
 }
@@ -298,6 +314,7 @@ int main(void) {
     machine.stats_interval = 1;
     mouse_reports();
     touch_reports();
+    first_key();
     stalled_input();
     saved_input_validation();
     absolute_pointer_reports();

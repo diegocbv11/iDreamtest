@@ -12,7 +12,6 @@ struct Trackpad: UIViewRepresentable {
     static let revealTap = Notification.Name("henge.trackpad.revealTap")
 
     var acceptsInput = true
-    var tabletop = false
     var notebookReference: CGSize? = nil
     var onContact: (() -> Void)? = nil
     var touchMode: TrackpadTouchMode = .trackpad
@@ -36,10 +35,9 @@ struct Trackpad: UIViewRepresentable {
     private func applyConfig(to view: Surface) {
         if view.isUserInteractionEnabled && !acceptsInput { view.resetInput() }
         view.isUserInteractionEnabled = acceptsInput
-        if view.notebookReference != notebookReference || view.tabletop != tabletop {
+        if view.notebookReference != notebookReference {
             view.resetInput()
             view.notebookReference = notebookReference
-            view.tabletop = tabletop
         }
         view.onContact = onContact
         view.screenRect = screenRect
@@ -54,7 +52,6 @@ struct Trackpad: UIViewRepresentable {
     final class Surface: UIView, UIPointerInteractionDelegate {
         private static let clickPulseDuration: TimeInterval = 0.020
 
-        var tabletop = false
         private let engine = SillTouchEngine(mode: .trackpad)
         private var holdTimer: Timer?
         private var fourFingerHoldTimer: Timer?
@@ -163,8 +160,7 @@ struct Trackpad: UIViewRepresentable {
                 viewSize: notebookReference ?? bounds.size,
                 screenRect: screenRect,
                 tapsClick: tapsClick,
-                now: samples.map(\.timestamp).min() ?? ProcessInfo.processInfo.systemUptime,
-                tabletop: tabletop
+                now: samples.map(\.timestamp).min() ?? ProcessInfo.processInfo.systemUptime
             )
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
@@ -174,13 +170,7 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            // UIKit may split the pair into changed and stationary sets.
-            // Sample the complete active pair once at the event timestamp.
-            var contacts = touches
-            if tabletop, engine.activeFingerCount == 2, let all = event?.touches(for: self) {
-                contacts.formUnion(all.filter { $0.phase == .stationary || $0.phase == .moved })
-            }
-            let samples = makeSamples(contacts)
+            let samples = makeSamples(touches)
             guard !samples.isEmpty else { return }
             let ts = event?.timestamp ?? samples[0].timestamp
             let result = engine.touchesMoved(
@@ -200,17 +190,15 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            let outside = crossedEdge(touches)
-            // Keep the remaining contact eligible for a replacement finger.
-            if outside && engine.activeFingerCount != 2 { resetInput(); return }
-            endTouches(touches, suppressTap: outside)
+            if crossedEdge(touches) { resetInput(); return }
+            endTouches(touches)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
             resetInput()
         }
 
-        private func endTouches(_ touches: Set<UITouch>, suppressTap: Bool) {
+        private func endTouches(_ touches: Set<UITouch>) {
             let tokens = touches.compactMap { touch -> Int? in
                 guard touch.type != .indirectPointer else { return nil }
                 return ObjectIdentifier(touch).hashValue
@@ -222,9 +210,7 @@ struct Trackpad: UIViewRepresentable {
                 finalSamples: makeSamples(touches),
                 tapsClick: tapsClick,
                 tsMs: SillTouchEngine.ms(time),
-                now: time,
-                suppressTap: suppressTap,
-                scrollFactor: scrollFactor
+                now: time
             )
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
