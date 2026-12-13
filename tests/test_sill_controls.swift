@@ -539,11 +539,11 @@ struct SillControlsTests {
                 let target = SillTouchEngine.absolutePoint(location: expected, in: screenRect, fallbackSize: viewSize)
                 if mode == .directPointer {
                     expect(result.actions == [.absolutePointer(x: target.x, y: target.y, buttons: 1),
-                                              .absolutePointer(x: target.x, y: target.y, buttons: 0), .hapticLight],
+                                              .absolutePointer(x: target.x, y: target.y, buttons: 0), .hapticLight, .releaseStickyKeys],
                            "Direct tap reaches the intended target exactly once")
                 } else {
                     expect(result.actions == [.mouseButton(button: 0, down: true), .mouseButton(button: 0, down: false),
-                                             .hapticLight], "Trackpad tap clicks once without displacing pointer")
+                                             .hapticLight, .releaseStickyKeys], "Trackpad tap clicks once without displacing pointer")
                 }
                 time = end + 0.06
             }
