@@ -24,7 +24,11 @@ struct TouchScrollControls: View {
 
 struct SettingsView: View {
     @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
+#if compiler(>=6.4)
     @AppStorage("duo.table") private var tableMode = true
+#else
+    @AppStorage("duo.tableManual") private var manualFolded = false
+#endif
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
     @AppStorage(EngineTuning.lock120Key) private var lock120 = false
@@ -180,9 +184,13 @@ struct SettingsView: View {
                 }
                 if !Device.isPad {
                     Section("iPhone Duo · Experimental") {
+#if compiler(>=6.4)
                         if #available(iOS 27.1, *) {
                             Toggle("Modo de mesa ao dobrar", isOn: $tableMode)
                         }
+#else
+                        Toggle("Modo mesa manual", isOn: $manualFolded)
+#endif
                         Picker("Tela aberta", selection: $fullDesktop) {
                             Text("Tela inteira com cantos visíveis").tag(true)
                             Text("Original").tag(false)
@@ -198,7 +206,7 @@ struct SettingsView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                         Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
                         Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)
-                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra.")
+                        Text("Toque com quatro dedos para mostrar a barra.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Toggle("Travar em 120 Hz", isOn: $lock120)
                             .disabled(Device.maxDisplayRefreshHz < 120)

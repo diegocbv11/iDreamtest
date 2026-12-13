@@ -23,5 +23,5 @@ cp idev/ffi/idevice.h idev/target/aarch64-apple-ios/release/libidevice_ffi.a sti
 cd stik
 xcodegen generate
 xcodebuild archive -quiet -project StikJIT.xcodeproj -scheme StikJIT -destination 'generic/platform=iOS' \
-    -archivePath "$tmp/StikJIT" SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO
-xcodebuild -create-xcframework -framework "$tmp/StikJIT.xcarchive/Products/Library/Frameworks/StikJIT.framework" -output "$out"
+    -archivePath "$tmp/StikJIT" SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=NO CODE_SIGNING_ALLOWED=NO
+xcodebuild -create-xcframework -allow-internal-distribution -framework "$tmp/StikJIT.xcarchive/Products/Library/Frameworks/StikJIT.framework" -output "$out"

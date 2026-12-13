@@ -56,11 +56,19 @@ struct SessionView: View {
     @State private var priorKeyboard: SessionHUDPolicy.KeyboardPresentation = .none
     @State private var priorZoom = false
     @State private var usingLowerPad = false
+#if compiler(>=6.4)
     @AppStorage("duo.table") private var tableMode = true
+#else
+    private let tableMode = true
+#endif
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
     @AppStorage("duo.cool") private var earlyCooling = false
+#if compiler(>=6.4)
     @State private var folded = false
+#else
+    @AppStorage("duo.tableManual") private var folded = false
+#endif
     @State private var closed = false
     @State private var controlsHidden = false
 
@@ -315,9 +323,13 @@ struct SessionView: View {
                 toggleControlsFromGesture()
             }
             .background {
+#if compiler(>=6.4)
                 if #available(iOS 27.1, *), !Device.isPad {
                     HingeMonitor(folded: $folded, closed: $closed)
                 }
+#else
+                Color.clear.allowsHitTesting(false)
+#endif
             }
             .onChange(of: docked) { active in
                 showScrollOptions = false
@@ -382,6 +394,9 @@ struct SessionView: View {
         .onChange(of: sharpCursor) { _ in applyCursor() }
         .onChange(of: touchModeRaw) { _ in applyCursor() }
         .onAppear {
+#if compiler(<6.4)
+            if docked && state != 2 { keyboard = .sill }
+#endif
             UIApplication.shared.isIdleTimerDisabled = true
             if !Device.isPad && cleanScreen { controlsHidden = true }
             applyCursor()
@@ -1366,6 +1381,7 @@ struct SessionView: View {
     }
 }
 
+#if compiler(>=6.4)
 @available(iOS 27.1, *)
 private struct HingeMonitor: UIViewRepresentable {
     @Binding var folded: Bool
@@ -1386,3 +1402,4 @@ private struct HingeMonitor: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
+#endif

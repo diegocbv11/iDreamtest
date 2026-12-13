@@ -16,7 +16,7 @@ name: Build iDream IPA
 # Build this performance branch automatically. Keep main manual.
 on:
   push:
-    branches: [performance-120hz, sonoma-218, experimental/jit-cellular-255]
+    branches: [performance-120hz, sonoma-218, experimental/jit-cellular-255, experimental/jit-compat-256]
   workflow_dispatch:
     inputs:
       version:
@@ -34,10 +34,8 @@ env:
 
 jobs:
   build:
-    # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
-    # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
-    # runner. Table: https://github.com/actions/runner-images#available-images
-    runs-on: xcode-27
+    # Compatibility build for times when the SDK 27 image is unavailable.
+    runs-on: macos-26
     timeout-minutes: 120
 
     steps:
