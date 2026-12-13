@@ -1,8 +1,28 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct TouchScrollControls: View {
+    @AppStorage(SillTouchEngine.scrollFactorKey) private var speed = SillTouchEngine.defaultScrollFactor
+    @AppStorage(SillTouchEngine.glideKey) private var glide = SillTouchEngine.defaultGlide
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Velocidade da rolagem", value: speed.formatted(.percent.precision(.fractionLength(0))))
+            Slider(value: $speed, in: 0.20...1.00, step: 0.05)
+                .accessibilityLabel("Velocidade da rolagem")
+            LabeledContent("Inércia ao soltar", value: glide.formatted(.percent.precision(.fractionLength(0))))
+            Slider(value: $glide, in: 0...1, step: 0.05)
+                .accessibilityLabel("Inércia ao soltar")
+                .disabled(reduceMotion)
+            Text(reduceMotion ? "Reduzir Movimento está ativo. A inércia extra está desativada." :
+                 "A velocidade ajusta o toque direto e o trackpad. A inércia prolonga a rolagem vertical ao soltar. Em 0%, só o macOS controla a desaceleração.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct SettingsView: View {
-    @AppStorage(SillTouchEngine.scrollFactorKey) private var touchScroll = SillTouchEngine.defaultScrollFactor
     @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
@@ -168,13 +188,7 @@ struct SettingsView: View {
                         }
                         Text("O ajuste novo preserva os quatro cantos sem esticar o macOS. No modo mesa, toque com quatro dedos para alternar entre o teclado e os controles.")
                             .font(.footnote).foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 6) {
-                            LabeledContent("Velocidade da rolagem", value: touchScroll.formatted(.percent.precision(.fractionLength(0))))
-                            Slider(value: $touchScroll, in: 0.20...1.00, step: 0.05)
-                                .accessibilityLabel("Velocidade da rolagem")
-                            Text("Toque direto e trackpad com dois dedos. 60% é o padrão suave. 100% restaura a rolagem original.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
+                        TouchScrollControls()
                         Toggle("Prévia das teclas", isOn: $keyPreview)
                         Text("Mostra brevemente cada caractere acima da tecla, inclusive ao digitar senhas no Mac.")
                             .font(.footnote).foregroundStyle(.secondary)

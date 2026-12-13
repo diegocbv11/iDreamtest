@@ -508,10 +508,7 @@ static int control(HvXhci *x, int slot, const uint8_t setup[8], uint8_t *out, in
         if (!x->slots[slot].configured && (value & 0xff)) {
             pthread_mutex_lock(&x->mu);
             if (x->slots[slot].dev == 1) {
-                x->tp_rhead = x->tp_rtail;
-                memset(x->tp_fingers, 0, sizeof x->tp_fingers);
-                x->tp_button = 0;
-                x->tp_ts = 0;
+                hv_xhci_reconfigure_pad_locked(x);
             } else if (x->slots[slot].dev == 2) {
                 x->abs_head = x->abs_tail;
                 x->abs_state[1] = 0;
@@ -699,112 +696,49 @@ static void run_ep0(HvXhci *x, int slot) {
     }
 }
 
-/* Give the device's waiting reports to the interrupt IN endpoint's posted transfers. */
-static void run_ep_in(HvXhci *x, int slot) {
-    struct HvXhciSlot *s = &x->slots[slot];
-    int dci = -1;
-    for (int d = 2; d < HV_XHCI_EPS; d++) if (s->ep_running[d]) { dci = d; break; }
-    if (s->dev < 0 || dci < 0) return;
-    HvXhciRing *r = &s->ep[dci];
+/* The device lock serializes ring access. Do not hold the UI's input
+   mutex across guest memory accesses, page faults or interrupt delivery.
+   Copy each report before freeing its slot. A producer can coalesce a
+   pending motion, so re-check and copy only when a transfer is ready. */
+static void run_hid_in(HvXhci *x, int slot, int dci) {
+    int dev = x->slots[slot].dev;
+    HvXhciRing *r = &x->slots[slot].ep[dci];
+    uint32_t *head = dev == 0 ? &x->rhead : dev == 1 ? &x->tp_rhead : &x->abs_head;
+    uint32_t *tail = dev == 0 ? &x->rtail : dev == 1 ? &x->tp_rtail : &x->abs_tail;
     uint32_t trb[4];
     uint64_t at;
-    pthread_mutex_lock(&x->mu);
-    if (s->dev == 0) {
-        while (x->rhead != x->rtail && ring_peek(x, r, trb, &at)) {
-            int type = (trb[3] >> 10) & 0x3f;
+    unsigned budget = dev == 1 ? HV_TP_REPORTS : HV_XHCI_REPORTS;
+    while (budget-- && __atomic_load_n(head, __ATOMIC_RELAXED) != __atomic_load_n(tail, __ATOMIC_ACQUIRE)
+           && ring_peek(x, r, trb, &at)) {
+        if (((trb[3] >> 10) & 0x3f) != TRB_NORMAL) {
             ring_advance(r);
-            if (type != TRB_NORMAL) continue;
-            uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
-            uint32_t want = trb[2] & 0x1ffff;
-            uint32_t n = want < 8 ? want : 8;
-            wr(x, buf, x->reports[x->rhead % HV_XHCI_REPORTS], n);
-            x->rhead++;
-            x->delivered++;
-            transfer_event(x, at, n < want ? CC_SHORT_PACKET : CC_SUCCESS, want - n, slot, dci);
+            continue;
         }
-    } else if (s->dev == 2) {
-        while (x->abs_head != x->abs_tail && ring_peek(x, r, trb, &at)) {
-            int type = (trb[3] >> 10) & 0x3f;
-            ring_advance(r);
-            if (type != TRB_NORMAL) continue;
-            uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
-            uint32_t want = trb[2] & 0x1ffff;
-            const uint8_t *rep = x->abs_reports[x->abs_head % HV_XHCI_REPORTS];
-            uint32_t rlen = rep[0] == 2 ? 3 : 5;
-            uint32_t n = want < rlen ? want : rlen;
-            wr(x, buf, rep, n);
-            x->abs_head++;
-            transfer_event(x, at, n < want ? CC_SHORT_PACKET : CC_SUCCESS, want - n, slot, dci);
+        uint8_t rep[HV_TP_REPORT_LEN];
+        uint32_t len;
+        pthread_mutex_lock(&x->mu);
+        if (*head == *tail) { pthread_mutex_unlock(&x->mu); break; }
+        if (dev == 0) {
+            len = 8;
+            memcpy(rep, x->reports[*head % HV_XHCI_REPORTS], len);
+        } else if (dev == 1) {
+            unsigned index = *head % HV_TP_REPORTS;
+            len = x->tp_rlen[index];
+            memcpy(rep, x->tp_reports[index], len);
+        } else {
+            const uint8_t *abs = x->abs_reports[*head % HV_XHCI_REPORTS];
+            len = abs[0] == 2 ? 3 : 5;
+            memcpy(rep, abs, len);
         }
-    } else if (s->dev == 3) {
-        uint32_t max_payload = (uint32_t)x->uvc_probe[22] | ((uint32_t)x->uvc_probe[23] << 8) |
-                               ((uint32_t)x->uvc_probe[24] << 16) | ((uint32_t)x->uvc_probe[25] << 24);
-        if (max_payload < 64 || max_payload > 65536) max_payload = 16384;
-        while (x->cam_off < x->cam_len && ring_peek(x, r, trb, &at)) {
-            int type = (trb[3] >> 10) & 0x3f;
-            int ch = (trb[3] >> 4) & 1;
-            int ioc = (trb[3] >> 5) & 1;
-            int isp = (trb[3] >> 2) & 1;
-            ring_advance(r);
-            if (type != TRB_NORMAL) continue;
-            uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
-            uint32_t want = trb[2] & 0x1ffff;
-            uint32_t sent = 0;
-            if (x->cam_pkt_rem == 0) {
-                if (want <= 2) {
-                    if (ioc) transfer_event(x, at, CC_SUCCESS, want, slot, dci);
-                    continue;
-                }
-                uint32_t rem = x->cam_len - x->cam_off;
-                uint32_t pkt_data = max_payload - 2;
-                if (pkt_data > rem) pkt_data = rem;
-                int eof = (x->cam_off + pkt_data == x->cam_len);
-                uint8_t hdr[2] = {0x02, (uint8_t)(0x80 | (eof ? 0x02 : 0x00) | (x->cam_fid & 1))};
-                wr(x, buf, hdr, 2);
-                uint32_t chunk = want - 2;
-                if (chunk > pkt_data) chunk = pkt_data;
-                wr(x, buf + 2, x->cam_buf + x->cam_off, chunk);
-                x->cam_off += chunk;
-                x->cam_pkt_rem = pkt_data - chunk;
-                sent = 2 + chunk;
-            } else {
-                uint32_t chunk = want;
-                if (chunk > x->cam_pkt_rem) chunk = x->cam_pkt_rem;
-                if (chunk > 0) wr(x, buf, x->cam_buf + x->cam_off, chunk);
-                x->cam_off += chunk;
-                x->cam_pkt_rem -= chunk;
-                sent = chunk;
-            }
-            if (x->cam_off == x->cam_len && x->cam_pkt_rem == 0) {
-                x->cam_fid ^= 1;
-                x->cam_frames++;
-            }
-            int is_short = (sent < want);
-            if (is_short) {
-                uint64_t short_at = at;
-                int had_ioc = ioc;
-                while (ch && ring_peek(x, r, trb, &at)) {
-                    ch = (trb[3] >> 4) & 1;
-                    if ((trb[3] >> 5) & 1) had_ioc = 1;
-                    ring_advance(r);
-                }
-                if (isp || had_ioc) transfer_event(x, short_at, CC_SHORT_PACKET, want - sent, slot, dci);
-            } else if (ioc) {
-                transfer_event(x, at, CC_SUCCESS, 0, slot, dci);
-            }
-        }
-    } else {
-        while (x->tp_rhead != x->tp_rtail && ring_peek(x, r, trb, &at)) {
-            int type = (trb[3] >> 10) & 0x3f;
-            ring_advance(r);
-            if (type != TRB_NORMAL) continue;
-            uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
-            uint32_t want = trb[2] & 0x1ffff;
-            uint32_t len = x->tp_rlen[x->tp_rhead % HV_TP_REPORTS];
-            uint32_t n = want < len ? want : len;
-            const uint8_t *rep = x->tp_reports[x->tp_rhead % HV_TP_REPORTS];
-            wr(x, buf, rep, n);
-            x->tp_rhead++;
+        (*head)++;
+        pthread_mutex_unlock(&x->mu);
+        ring_advance(r);
+        uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
+        uint32_t want = trb[2] & 0x1ffff;
+        uint32_t n = want < len ? want : len;
+        wr(x, buf, rep, n);
+        if (dev == 0) x->delivered++;
+        if (dev == 1) {
             x->tp_delivered++;
             if (xlog() && x->tp_delivered <= 16) fprintf(stderr, "hengevm: xhci: trackpad: %u bytes to the guest (delivered %llu)\n", n, (unsigned long long)x->tp_delivered);
             if (xlog() && len >= 30 && x->tp_multi_logs < 40) {
@@ -819,7 +753,78 @@ static void run_ep_in(HvXhci *x, int slot) {
                 }
                 fprintf(stderr, "\n");
             }
-            transfer_event(x, at, n < want ? CC_SHORT_PACKET : CC_SUCCESS, want - n, slot, dci);
+        }
+        transfer_event(x, at, n < want ? CC_SHORT_PACKET : CC_SUCCESS, want - n, slot, dci);
+    }
+}
+
+static void run_ep_in(HvXhci *x, int slot) {
+    struct HvXhciSlot *s = &x->slots[slot];
+    int dci = -1;
+    for (int d = 2; d < HV_XHCI_EPS; d++) if (s->ep_running[d]) { dci = d; break; }
+    if (s->dev < 0 || dci < 0) return;
+    HvXhciRing *r = &s->ep[dci];
+    uint32_t trb[4];
+    uint64_t at;
+    if (s->dev != 3) {
+        run_hid_in(x, slot, dci);
+        return;
+    }
+    pthread_mutex_lock(&x->mu);
+    uint32_t max_payload = (uint32_t)x->uvc_probe[22] | ((uint32_t)x->uvc_probe[23] << 8) |
+                           ((uint32_t)x->uvc_probe[24] << 16) | ((uint32_t)x->uvc_probe[25] << 24);
+    if (max_payload < 64 || max_payload > 65536) max_payload = 16384;
+    while (x->cam_off < x->cam_len && ring_peek(x, r, trb, &at)) {
+        int type = (trb[3] >> 10) & 0x3f;
+        int ch = (trb[3] >> 4) & 1;
+        int ioc = (trb[3] >> 5) & 1;
+        int isp = (trb[3] >> 2) & 1;
+        ring_advance(r);
+        if (type != TRB_NORMAL) continue;
+        uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
+        uint32_t want = trb[2] & 0x1ffff;
+        uint32_t sent = 0;
+        if (x->cam_pkt_rem == 0) {
+            if (want <= 2) {
+                if (ioc) transfer_event(x, at, CC_SUCCESS, want, slot, dci);
+                continue;
+            }
+            uint32_t rem = x->cam_len - x->cam_off;
+            uint32_t pkt_data = max_payload - 2;
+            if (pkt_data > rem) pkt_data = rem;
+            int eof = (x->cam_off + pkt_data == x->cam_len);
+            uint8_t hdr[2] = {0x02, (uint8_t)(0x80 | (eof ? 0x02 : 0x00) | (x->cam_fid & 1))};
+            wr(x, buf, hdr, 2);
+            uint32_t chunk = want - 2;
+            if (chunk > pkt_data) chunk = pkt_data;
+            wr(x, buf + 2, x->cam_buf + x->cam_off, chunk);
+            x->cam_off += chunk;
+            x->cam_pkt_rem = pkt_data - chunk;
+            sent = 2 + chunk;
+        } else {
+            uint32_t chunk = want;
+            if (chunk > x->cam_pkt_rem) chunk = x->cam_pkt_rem;
+            if (chunk > 0) wr(x, buf, x->cam_buf + x->cam_off, chunk);
+            x->cam_off += chunk;
+            x->cam_pkt_rem -= chunk;
+            sent = chunk;
+        }
+        if (x->cam_off == x->cam_len && x->cam_pkt_rem == 0) {
+            x->cam_fid ^= 1;
+            x->cam_frames++;
+        }
+        int is_short = (sent < want);
+        if (is_short) {
+            uint64_t short_at = at;
+            int had_ioc = ioc;
+            while (ch && ring_peek(x, r, trb, &at)) {
+                ch = (trb[3] >> 4) & 1;
+                if ((trb[3] >> 5) & 1) had_ioc = 1;
+                ring_advance(r);
+            }
+            if (isp || had_ioc) transfer_event(x, short_at, CC_SHORT_PACKET, want - sent, slot, dci);
+        } else if (ioc) {
+            transfer_event(x, at, CC_SUCCESS, 0, slot, dci);
         }
     }
     pthread_mutex_unlock(&x->mu);
@@ -932,6 +937,7 @@ static void run_commands(HvXhci *x) {
                 if (x->slots[slot].dev == 3 && x->uvc_streaming) { x->uvc_streaming = 0; cam_notify_state(0); }
                 x->slot_used[slot] = 0;
                 x->slots[slot].dev = -1;
+                x->slots[slot].configured = 0;
                 memset(x->slots[slot].ep_running, 0, sizeof x->slots[slot].ep_running);
             }
             break;
@@ -1044,6 +1050,7 @@ static void reset(HvXhci *x) {
     memset(x->slot_used, 0, sizeof x->slot_used);
     memset(x->slots, 0, sizeof x->slots);
     for (int s = 1; s <= HV_XHCI_SLOTS; s++) x->slots[s].dev = -1;
+    pthread_mutex_lock(&x->mu);
     memset(x->reports, 0, sizeof x->reports);
     x->rhead = x->rtail = 0;
     memset(x->abs_reports, 0, sizeof x->abs_reports);
@@ -1051,10 +1058,8 @@ static void reset(HvXhci *x) {
     memset(x->abs_state, 0, sizeof x->abs_state);
     x->abs_state[0] = 0x01;
     memset(x->state, 0, sizeof x->state);
-    memset(x->tp_fingers, 0, sizeof x->tp_fingers);
-    x->tp_button = 0;
-    x->tp_ts = 0;
-    x->tp_rhead = x->tp_rtail = 0;
+    hv_xhci_reconfigure_pad_locked(x);
+    pthread_mutex_unlock(&x->mu);
     x->tp_mt = 0;
     x->tp_delivered = 0;
     x->tp_reqs = 0;
@@ -1317,7 +1322,7 @@ static int tp_build_report(HvXhci *x, uint8_t *out) {
     out[8] = 0x31;
     for (int i = 0; i < HV_TP_FINGERS; i++) {
         const struct HvTpFinger *f = &x->tp_fingers[i];
-        if (!f->in) continue;
+        if (!f->in || f->state == 3) continue; /* waiting for fresh motion */
         int16_t X = (int16_t)(f->x - HV_TP_SENSOR_X / 2);
         int16_t Y = (int16_t)(-(f->y - HV_TP_SENSOR_Y / 2));
         uint8_t off = f->state == 0 || f->state == 7; /* none and stop carry no touch data */
@@ -1460,6 +1465,7 @@ void hv_xhci_touch(HvXhci *x, int id, int phase, int px, int py, uint32_t ts_ms)
         for (int i = 0; i < HV_TP_FINGERS; i++) {
             struct HvTpFinger *old = &x->tp_fingers[i];
             if (old->in && old->id == id) {
+                if (old->state == 3) { old->in = 0; continue; }
                 old->state = 7;
                 tp_queue(x, ts_ms);
                 old->in = 0;
@@ -1485,6 +1491,7 @@ void hv_xhci_touch(HvXhci *x, int id, int phase, int px, int py, uint32_t ts_ms)
                 /* no report yet: the caller commits one frame holding every finger that
                    moved, so the guest sees them move together instead of one at a time */
             } else {
+                if (f->state == 3) { f->in = 0; break; }
                 f->state = 7; /* stop */
                 tp_queue(x, ts_ms);
                 f->in = 0;

@@ -99,15 +99,127 @@ final class SillTouchEngine {
         guard let name = osName, name == "macOS 27.2" || name.hasPrefix("macOS 27.2.") else { return value }
         return max(0.2, 0.2 + (value - 0.2) * 0.625)
     }
+    static let glideKey = "duo.scrollGlide"
+    static let defaultGlide = 0.55
+
+    // Measure the movement the guest actually sees, in sensor units. Never
+    // estimate release velocity from a finger's final, often noisy, lift.
+    private struct VerticalRun {
+        var time: TimeInterval?
+        var speed: Double = 0
+        var distance: Double = 0
+        var count = 0
+
+        mutating func record(dx: CGFloat, dy: CGFloat, at now: TimeInterval, since start: TimeInterval) {
+            let dt = now - (time ?? start)
+            guard dt > 0 else { return }
+            if abs(dy) <= abs(dx) || dt > 0.08 || Double(dy) * speed < 0 {
+                self = VerticalRun()
+            }
+            time = now
+            guard abs(dy) > abs(dx) else { return }
+            let v = Double(dy) / max(dt, 0.004)
+            speed = count == 0 ? v : 0.55 * v + 0.45 * speed
+            distance += Double(dy)
+            count += 1
+        }
+    }
+
+    private struct Contact {
+        let id: Int32
+        let x, y: Int32
+    }
+
+    private struct Glide {
+        let contacts: [Contact]
+        var start: TimeInterval
+        let duration: TimeInterval
+        let distance: Double
+        var last: TimeInterval
+        var offset: Int32 = 0
+
+        func report(phase: Int32, tsMs: UInt32) -> [SillTouchAction] {
+            var result: [SillTouchAction] = contacts.map {
+                .hidTouch(id: $0.id, phase: phase, x: $0.x, y: $0.y + offset, tsMs: tsMs)
+            }
+            result.append(.hidTouchFrame(tsMs: tsMs))
+            return result
+        }
+    }
+
+    private var vertical = VerticalRun()
+    private var glide: Glide?
+    var isGliding: Bool { glide != nil }
+
+    // Continue the existing HID pair, never add wheel events to a native
+    // macOS fling. Only recent, sustained vertical travel earns extra motion.
+    private func prepareGlide(at now: TimeInterval, amount: Double) {
+        guard amount > 0, glide == nil, !holdingDrag, !threeFingerTracking,
+              !fourFingerSuppressed, pair?.pinch != true,
+              let last = vertical.time, now >= last, now - last < 0.055,
+              abs(vertical.speed) >= 160 else { return }
+        let contacts: [Contact]
+        if directScrolling {
+            contacts = syntheticContacts()
+        } else {
+            guard pairMoved, fingers.count == 2, fingers.allSatisfy({ $0.hidDown }) else { return }
+            contacts = fingers.map { Contact(id: $0.id, x: $0.lastSensor.x, y: $0.lastSensor.y) }
+        }
+        let direction: Double = vertical.speed > 0 ? 1 : -1
+        let room = contacts.map { direction > 0 ? Self.sensorH - $0.y : $0.y }.min() ?? 0
+        let strength = min(1, amount)
+        let duration = 0.12 + 0.30 * strength
+        // Ease to rest before USB up. Keep short strokes short even when a
+        // burst of samples arrives together. Never cross the sensor boundary.
+        let travel = min(Double(room), 460 * strength, abs(vertical.distance) * 1.15,
+                         abs(vertical.speed) * duration / 3)
+        let coast = vertical.count >= 2 && abs(vertical.distance) >= 35 && travel >= 4
+        // A single fast packet only gets a brief stationary finish.
+        guard coast || abs(vertical.speed) > 1600 else { return }
+        glide = Glide(contacts: contacts, start: now, duration: coast ? duration : 0.032,
+                      distance: coast ? direction * travel : 0, last: now)
+        for i in fingers.indices { fingers[i].hidDown = false }
+        directScrolling = false
+    }
+
+    func stopGlide(tsMs: UInt32) -> [SillTouchAction] {
+        guard let current = glide else { return [] }
+        glide = nil
+        return current.report(phase: 2, tsMs: tsMs)
+    }
+
+    func advanceGlide(at now: TimeInterval) -> [SillTouchAction] {
+        guard var current = glide, now > current.last else { return [] }
+        let stamp = Self.ms(now)
+        // Do not catch up with a large jump after a blocked frame. Give two
+        // fingers lifted independently a short window to finish together.
+        if now - current.last > 0.065 || (!fingers.isEmpty && now - current.start >= 0.035) {
+            return stopGlide(tsMs: stamp)
+        }
+        guard fingers.isEmpty else { return [] }
+        let t = min(1, (now - current.start) / current.duration)
+        let remaining = 1 - t
+        let offset = Int32((current.distance * (1 - remaining * remaining * remaining)).rounded())
+        let changed = offset != current.offset
+        current.offset = offset
+        current.last = now
+        glide = current
+        if t >= 1 {
+            // A stationary sample gives the guest a zero exit velocity.
+            return current.report(phase: 1, tsMs: stamp) + stopGlide(tsMs: stamp)
+        }
+        return changed ? current.report(phase: 1, tsMs: stamp) : []
+    }
+
     private var scrollRemainder = CGPoint.zero
     private var lastScrollTime: TimeInterval?
 
     // Single-finger direct scrolling. Keep fractional motion across samples,
     // with no timer, delayed events or residual motion after a direction change.
     private func scrollDelta(_ dx: CGFloat, _ dy: CGFloat, factor: Double, time: TimeInterval) -> CGPoint {
-        if factor >= 1 { return CGPoint(x: dx, y: dy) }
-        let dt = min(0.05, max(0.004, time - (lastScrollTime ?? (time - 0.012))))
+        let dt = min(0.05, max(0.004, time - (lastScrollTime ?? gestureStart)))
         lastScrollTime = time
+        if factor >= 1 { return CGPoint(x: dx, y: dy) }
         let alpha = CGFloat(1 - exp(-dt / 0.010))
         let gain = CGFloat(max(0.2, factor))
         func filtered(_ delta: CGFloat, _ prior: CGFloat) -> (CGFloat, CGFloat) {
@@ -157,7 +269,12 @@ final class SillTouchEngine {
                                        (a.y - b.y) - (first.y - second.y)) / 2
                 // Lock parallel swipes to a fixed span. Opposing motion still
                 // goes to the Mac as raw contacts for pinch and rotation.
+                // One finger often settles a fraction later. Don't commit
+                // a vertical stroke to raw pinch on a single jittery sample.
+                let aTravel = hypot(a.x - first.x, a.y - first.y)
+                let bTravel = hypot(b.x - second.x, b.y - second.y)
                 let divergent = allowPinch && separation > distance * 1.15
+                    && min(aTravel, bTravel) >= 3
                 guard (divergent ? separation : distance) >= 4 else { return nil }
                 pinch = divergent
                 engaged = true
@@ -287,7 +404,8 @@ final class SillTouchEngine {
         cancelFourFingerHoldTimer: Bool
     ) {
         guard !samples.isEmpty else { return ([], false, false, false, false) }
-        var actions: [SillTouchAction] = []
+        var actions = stopGlide(tsMs: Self.ms(now))
+        vertical = VerticalRun()
         if fingers.isEmpty {
             resetGestureState(now: now)
             startPoint = samples[0].location
@@ -444,7 +562,7 @@ final class SillTouchEngine {
 
         for sample in samples {
             guard let idx = fingers.firstIndex(where: { $0.token == sample.token }) else { continue }
-            let previous = pair == nil ? sample.previousLocation : fingers[idx].lastPoint
+            let previous = pair == nil && mode == .trackpad ? sample.previousLocation : fingers[idx].lastPoint
             let dx = sample.location.x - previous.x
             let dy = sample.location.y - previous.y
             fingers[idx].lastPoint = sample.location
@@ -484,6 +602,7 @@ final class SillTouchEngine {
                     let pt = Self.sensorPoint(location: current, in: viewSize)
                     fingers[0].hidDown = true
                     fingers[0].lastSensor = pt
+                    actions += stopGlide(tsMs: tsMs)
                     actions.append(.hidTouch(id: fingers[0].id, phase: 0, x: pt.x, y: pt.y, tsMs: tsMs))
                 } else {
                     let pt = Self.sensorPoint(location: current, in: viewSize)
@@ -513,7 +632,14 @@ final class SillTouchEngine {
                     actions.append(.hidTouch(id: fingers[idx].id, phase: 1, x: pt.x, y: pt.y, tsMs: tsMs))
                     hidMoved = true
                 }
-                if hidMoved { actions.append(.hidTouchFrame(tsMs: tsMs)) }
+                if hidMoved {
+                    if !pair.pinch {
+                        let scale = Self.sensorScale(viewSize)
+                        vertical.record(dx: delta.x * scale, dy: delta.y * scale,
+                                        at: frameTimestamp, since: pair.startTime)
+                    }
+                    actions.append(.hidTouchFrame(tsMs: tsMs))
+                }
             } else {
                 if !directScrolling {
                     directLastAbs = Self.absolutePoint(location: pair.origin, in: screenRect, fallbackSize: viewSize)
@@ -521,7 +647,7 @@ final class SillTouchEngine {
                 }
                 appendSyntheticScrollMove(dx: delta.x, dy: delta.y, scrollSpeed: scrollSpeed,
                                           reverseScrolling: reverseScrolling, tsMs: tsMs,
-                                          viewSize: viewSize, actions: &actions)
+                                          frameTimestamp: frameTimestamp, viewSize: viewSize, actions: &actions)
             }
             return (actions, true, false)
         }
@@ -597,7 +723,15 @@ final class SillTouchEngine {
                 }
                 actions.append(.absolutePointer(x: absPt.x, y: absPt.y, buttons: 1))
             } else if directMovedPastSlop, matchedCount > 0 {
-                let delta = scrollDelta(moveDxSum / CGFloat(matchedCount), moveDySum / CGFloat(matchedCount),
+                let elapsed = frameTimestamp - (lastScrollTime ?? gestureStart)
+                guard elapsed > 0 else { return (actions, cancelHold, false) }
+                // Clamp only extreme bursts, before the filter so it cannot
+                // replay the excess on the following frame.
+                let scale = Self.sensorScale(viewSize) * Self.wheelSpeed(scrollSpeed)
+                let limit = 10000 * CGFloat(min(elapsed, 1.0 / 30)) / scale
+                let length = hypot(moveDxSum, moveDySum)
+                let gain = length > limit ? limit / length : 1
+                let delta = scrollDelta(moveDxSum * gain, moveDySum * gain,
                                         factor: scrollFactor, time: frameTimestamp)
                 appendSyntheticScrollMove(
                     dx: delta.x,
@@ -605,6 +739,7 @@ final class SillTouchEngine {
                     scrollSpeed: scrollSpeed,
                     reverseScrolling: reverseScrolling,
                     tsMs: tsMs,
+                    frameTimestamp: frameTimestamp,
                     viewSize: viewSize,
                     actions: &actions
                 )
@@ -659,7 +794,9 @@ final class SillTouchEngine {
         finalSamples: [SillTouchSample] = [],
         tapsClick: Bool,
         tsMs: UInt32,
-        now: TimeInterval
+        now: TimeInterval,
+        suppressTap: Bool = false,
+        glideAmount: Double = 0
     ) -> (
         actions: [SillTouchAction],
         cancelHoldTimer: Bool,
@@ -680,9 +817,20 @@ final class SillTouchEngine {
         }
         guard fingers.contains(where: { tokenSet.contains($0.token) }) else { return ([], false, false) }
         var actions: [SillTouchAction] = []
+        if suppressTap {
+            pairMoved = true
+            travelled = max(travelled, Self.oneFingerTapTravel)
+        }
+        if glide != nil && fingers.count == 1 {
+            if now - trailingSince >= 0.035 { actions += stopGlide(tsMs: tsMs) }
+            else { glide?.start = now; glide?.last = now }
+        } else {
+            prepareGlide(at: now, amount: glideAmount)
+        }
+        vertical = VerticalRun()
         if pair != nil {
-            // Close both contacts on the first lift, at their last reported
-            // positions. Never replay a raw lift sample as a fast final move.
+            // Release any contacts not transferred to the bounded glide.
+            // Never replay a raw lift sample as a fast final move.
             liftActiveHidContacts(tsMs: tsMs, actions: &actions)
             finishSyntheticScroll(tsMs: tsMs, actions: &actions)
             trackpadHidEngaged = false
@@ -798,7 +946,7 @@ final class SillTouchEngine {
         cancelHoldTimer: Bool,
         cancelFourFingerHoldTimer: Bool
     ) {
-        var actions: [SillTouchAction] = []
+        var actions = stopGlide(tsMs: tsMs)
         var anyHidLifted = false
         for finger in fingers {
             if finger.hidDown {
@@ -844,6 +992,7 @@ final class SillTouchEngine {
 
     private func resetGestureState(now: TimeInterval) {
         scrollRemainder = .zero
+        vertical = VerticalRun()
         pair = nil
         pairMoved = false
         trailingPoint = nil
@@ -891,14 +1040,19 @@ final class SillTouchEngine {
         }
     }
 
+    private func syntheticContacts() -> [Contact] {
+        let y = Int32((wheelY * CGFloat(Self.sensorH)).rounded())
+        let lx = Int32(((wheelX - 0.045) * CGFloat(Self.sensorW)).rounded())
+        let rx = Int32(((wheelX + 0.045) * CGFloat(Self.sensorW)).rounded())
+        return [Contact(id: 9, x: lx, y: y), Contact(id: 10, x: rx, y: y)]
+    }
+
     private func finishSyntheticScroll(tsMs: UInt32, actions: inout [SillTouchAction]) {
         guard directScrolling else { return }
         directScrolling = false
-        let lx = Int32(((wheelX - 0.045) * CGFloat(Self.sensorW)).rounded())
-        let rx = Int32(((wheelX + 0.045) * CGFloat(Self.sensorW)).rounded())
-        let cy = Int32((wheelY * CGFloat(Self.sensorH)).rounded())
-        actions.append(.hidTouch(id: 9, phase: 2, x: lx, y: cy, tsMs: tsMs))
-        actions.append(.hidTouch(id: 10, phase: 2, x: rx, y: cy, tsMs: tsMs))
+        for c in syntheticContacts() {
+            actions.append(.hidTouch(id: c.id, phase: 2, x: c.x, y: c.y, tsMs: tsMs))
+        }
         actions.append(.hidTouchFrame(tsMs: tsMs))
     }
 
@@ -925,6 +1079,7 @@ final class SillTouchEngine {
         scrollSpeed: Double,
         reverseScrolling: Bool,
         tsMs: UInt32,
+        frameTimestamp: TimeInterval,
         viewSize: CGSize,
         actions: inout [SillTouchAction]
     ) {
@@ -953,8 +1108,11 @@ final class SillTouchEngine {
             actions.append(.hidTouch(id: 9, phase: 0, x: lx, y: cy, tsMs: startTs))
             actions.append(.hidTouch(id: 10, phase: 0, x: rx, y: cy, tsMs: startTs))
         }
+        let oldX = wheelX, oldY = wheelY
         wheelX = min(max(wheelX + (sdx * scale) / CGFloat(Self.sensorW), 0.055), 0.945)
         wheelY = min(max(wheelY + (sdy * scale) / CGFloat(Self.sensorH), 0.01), 0.99)
+        vertical.record(dx: (wheelX - oldX) * CGFloat(Self.sensorW), dy: (wheelY - oldY) * CGFloat(Self.sensorH),
+                        at: frameTimestamp, since: pair?.startTime ?? gestureStart)
         let lx = Int32(((wheelX - 0.045) * CGFloat(Self.sensorW)).rounded())
         let rx = Int32(((wheelX + 0.045) * CGFloat(Self.sensorW)).rounded())
         let cy = Int32((wheelY * CGFloat(Self.sensorH)).rounded())

@@ -134,11 +134,16 @@ enum InstantResume {
 
     /// Back in the foreground before iOS closed Henge (or active again after a moment inactive): the saved file, if
     /// any, is out of date the moment the Mac runs on.
-    static func cameBack(_ mac: VirtualMac) {
+    static func cameBack(_ mac: VirtualMac, onRunning: @escaping @MainActor @Sendable () -> Void) {
         let generation = henge_vm_generation()
         queue.async {
             guard henge_vm_generation() == generation, henge_vm_state() == 4 else { return }
             if henge_vm_continue() == 0 {
+                // Don't wait for housekeeping or the next stats poll to
+                // enable touches. Never enable input for a different boot.
+                DispatchQueue.main.async {
+                    if henge_vm_generation() == generation && henge_vm_state() == 1 { onRunning() }
+                }
                 discardConsumed(for: mac)
                 HengeLog.log("resume", "back: the Mac runs on")
             } else {

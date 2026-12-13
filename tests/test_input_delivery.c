@@ -118,6 +118,42 @@ static int sample_x(const uint8_t *f) {
     return (x & 0x1000 ? x - 0x2000 : x) + HV_TP_SENSOR_X / 2;
 }
 
+static void login_reconfigure(void) {
+    HvXhci x = {.m = &machine};
+    pthread_mutex_init(&x.mu, NULL);
+    for (unsigned i = 0; i < 100; ++i) {
+        hv_xhci_key(&x, 4, 1);
+        hv_xhci_key(&x, 4, 0);
+        hv_xhci_touch(&x, 1, 0, 400, 800, 200);
+        hv_xhci_touch(&x, 2, 0, 950, 800, 201);
+        hv_xhci_touch_button(&x, 1);
+        pthread_mutex_lock(&x.mu);
+        hv_xhci_reconfigure_pad_locked(&x);
+        pthread_mutex_unlock(&x.mu);
+        assert(x.tp_rhead == x.tp_rtail && !x.tp_button);
+        assert(x.rtail - x.rhead == 2);
+        // Only one finger continues moving. The other lifts without moving.
+        hv_xhci_touch(&x, 2, 2, 950, 800, 205);
+        assert(x.tp_rhead == x.tp_rtail);
+        hv_xhci_touch(&x, 1, 1, 450, 830, 210);
+        hv_xhci_touch_frame(&x, 210);
+        hv_xhci_touch(&x, 1, 1, 520, 840, 220);
+        hv_xhci_touch_frame(&x, 220);
+        hv_xhci_touch(&x, 1, 2, 520, 840, 225);
+        const uint8_t *out = (const uint8_t *)guest + 0x2000;
+        drain(&x, 0, 2, 8);
+        assert(out[2] == 4 && out[10] == 0 && x.rhead == x.rtail);
+        drain(&x, 1, 4, 64);
+        assert(x.tp_rhead == x.tp_rtail && x.tp_delivered == (i+1)*4);
+        assert(sample_x(out+12) == 450 && sample_x(out+64+12) == 520);
+        assert(sample_ms(out) == 210 && sample_ms(out+64) == 220);
+        assert((out[15] >> 5) == 4 && out[3*64+7] == 2);
+        for (int k = 0; k < 4; ++k) assert(!out[64*k+1]);
+    }
+    pthread_mutex_destroy(&x.mu);
+    puts("Login USB reconfiguration: 100 cycles kept active motion and key pairs without stale clicks");
+}
+
 static void stalled_input(void) {
     HvXhci x = {.m = &machine};
     pthread_mutex_init(&x.mu, NULL);
@@ -315,6 +351,7 @@ int main(void) {
     mouse_reports();
     touch_reports();
     first_key();
+    login_reconfigure();
     stalled_input();
     saved_input_validation();
     absolute_pointer_reports();

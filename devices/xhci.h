@@ -131,6 +131,17 @@ void hv_xhci_touch(HvXhci *x, int id, int phase, int px, int py, uint32_t ts_ms)
 void hv_xhci_touch_frame(HvXhci *x, uint32_t ts_ms);
 /* Any thread: the pad's full press (a click), down or up. */
 void hv_xhci_touch_button(HvXhci *x, int down);
+
+/* With mu held. A controller restart may coincide with a real drag on
+   the login screen. Retain its live IDs until a fresh move or lift, never
+   any pending clicks. Snapshot restore separately clears all fingers. */
+static inline void hv_xhci_reconfigure_pad_locked(HvXhci *x) {
+    x->tp_rhead = x->tp_rtail;
+    x->tp_button = 0;
+    x->tp_ts = 0;
+    for (int i = 0; i < HV_TP_FINGERS; i++)
+        if (x->tp_fingers[i].in) x->tp_fingers[i].state = 3;
+}
 /* Any thread: absolute USB HID pointer (0..32767 x 0..32767, button bitmask). */
 int hv_xhci_absolute(HvXhci *x, int px, int py, unsigned buttons);
 void hv_xhci_absolute_cancel(HvXhci *x);

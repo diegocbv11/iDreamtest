@@ -318,6 +318,103 @@ struct SillControlsTests {
         let done = cursor.touchesEnded([0], tapsClick: true, tsMs: 2170, now: 2.17)
         expect(!hasClick(done.actions) && ys(done.actions, phase: 2).count == 1, "Resumed motion ends without clicking")
 
+        // Continue a *single* vertical gesture, including split lifts at the
+        // lower edge. The virtual device must not see a second down or click.
+        func stroke(_ mode: TrackpadTouchMode, _ count: Int, _ direction: CGFloat,
+                    strength: Double, split: Bool = false) -> (SillTouchEngine, Int32) {
+            let pad = SillTouchEngine(mode: mode)
+            func contacts(_ offset: CGFloat) -> [SillTouchSample] {
+                Array(two(350 + direction * offset).prefix(count))
+            }
+            _ = pad.touchesBegan(contacts(0), viewSize: viewSize, tapsClick: true, now: 1)
+            var last: Int32 = middle
+            for i in 1...8 {
+                let moves = ys(movePair(pad, contacts(CGFloat(i) * 7), at: 1 + Double(i) * 0.016, factor: 0.6))
+                if let y = moves.first { last = y }
+            }
+            if split {
+                let edge = pad.touchesEnded([1], tapsClick: true, tsMs: 1130, now: 1.130,
+                                            suppressTap: true, glideAmount: strength)
+                expect(!hasClick(edge.actions) && pad.activeFingerCount == 1, "Keep remaining finger on outside lift")
+                expect(pad.advanceGlide(at: 1.137).isEmpty, "Do not move while one finger rests")
+            }
+            let ids = split || count == 1 ? [0] : [0, 1]
+            let release = pad.touchesEnded(ids, tapsClick: true, tsMs: 1140, now: 1.140, glideAmount: strength)
+            expect(!hasClick(release.actions) && pad.activeFingerCount == 0, "Scroll cannot click")
+            expect(ys(release.actions, phase: 2).count == (strength > 0 ? 0 : 2), "Only a live glide defers releases")
+            return (pad, last)
+        }
+        for mode in [TrackpadTouchMode.trackpad, .directPointer] {
+            for count in (mode == .trackpad ? [2] : [1, 2]) {
+                let native = stroke(mode, count, 1, strength: 0)
+                expect(!native.0.isGliding && native.0.advanceGlide(at: 1.16).isEmpty, "Native release remains available")
+                for hz in [30, 60, 120] {
+                    var distances: [Int32] = []
+                    for sign: CGFloat in [-1, 1] {
+                        let (pad, end) = stroke(mode, count, sign, strength: 0.55, split: count == 2)
+                        expect(pad.isGliding && abs(end - middle) == abs(native.1 - middle),
+                               "Glide does not change drag speed")
+                        var last = end
+                        var lifts = 0
+                        var reports = 0
+                        var valid = true
+                        for tick in 1...hz {
+                            let frame = pad.advanceGlide(at: 1.14 + Double(tick) / Double(hz))
+                            lifts += ys(frame, phase: 2).count
+                            valid = valid && ys(frame, phase: 0).isEmpty && !hasClick(frame)
+                            let moved = ys(frame)
+                            if let y = moved.first {
+                                valid = valid && moved.count == 2 && y == moved.last && CGFloat(y - last) * sign >= 0
+                                last = y
+                                reports += 1
+                            }
+                        }
+                        let distance = abs(last - end)
+                        expect(valid && !pad.isGliding && lifts == 2 && reports >= 4, "One continuous glide at \(hz) Hz")
+                        expect(distance > 0 && distance <= 254, "Bounded stopping distance")
+                        distances.append(distance)
+                    }
+                    expect(abs(distances[0] - distances[1]) <= 1, "Up/down symmetry at \(hz) Hz")
+                }
+                let (interrupted, _) = stroke(mode, count, 1, strength: 1)
+                let fresh = interrupted.touchesBegan([sample(0, 360)], viewSize: viewSize, tapsClick: true, now: 1.155)
+                expect(ys(fresh.actions, phase: 2).count == 2 && !interrupted.isGliding, "New tap stops glide immediately")
+                expect(interrupted.advanceGlide(at: 1.17).isEmpty, "No delayed motion after interruption")
+                let (stalled, _) = stroke(mode, count, 1, strength: 1)
+                let late = stalled.advanceGlide(at: 1.29)
+                expect(ys(late).isEmpty && ys(late, phase: 2).count == 2, "Blocked frames never replay distance")
+            }
+            for n in [1, 2] {
+                let tap = SillTouchEngine(mode: mode)
+                _ = tap.touchesBegan(Array(two(350).prefix(n)), viewSize: viewSize, tapsClick: true, now: 1)
+                let noise = movePair(tap, Array(two(352).prefix(n)), at: 1.008)
+                let lift = tap.touchesEnded(Array(0..<n), tapsClick: true, tsMs: 1040, now: 1.04, glideAmount: 1)
+                expect(ys(noise).isEmpty && ys(lift.actions).isEmpty && !tap.isGliding,
+                       "One- and two-finger taps never start momentum")
+            }
+        }
+        do {
+            let input = SillTouchEngine(mode: .directPointer)
+            _ = input.touchesBegan([sample(0, 350)], viewSize: viewSize, tapsClick: true, now: 1)
+            let initial = ys(movePair(input, [sample(0, 690)], at: 1.008, speed: 1.5))
+            expect(initial.count == 2 && abs(initial[0] - middle) <= 81, "No runaway one-finger burst")
+            _ = input.touchesEnded([0], tapsClick: true, tsMs: 1010, now: 1.010, glideAmount: 1)
+            let rest = input.advanceGlide(at: 1.05)
+            expect(ys(rest) == initial && ys(rest, phase: 2) == initial, "One packet cannot coast")
+            let pad = SillTouchEngine(mode: .trackpad)
+            _ = pad.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
+            _ = movePair(pad, two(370), at: 1.03)
+            _ = movePair(pad, two(390), at: 1.06)
+            _ = pad.touchesEnded([1], tapsClick: true, tsMs: 1070, now: 1.07, suppressTap: true, glideAmount: 1)
+            let held = pad.advanceGlide(at: 1.115)
+            expect(ys(held).isEmpty && ys(held, phase: 2).count == 2, "No inertia with one finger held down")
+            _ = pad.touchesBegan([sample(2, 390)], viewSize: viewSize, tapsClick: true, now: 1.125)
+            let restart = movePair(pad, [sample(0, 398), sample(2, 398)], at: 1.145)
+            expect(ys(restart).count == 2, "Two-finger scroll can resume after an edge lift")
+            let done = pad.cancelAll(tsMs: 1150)
+            expect(!hasClick(done.actions) && ys(done.actions, phase: 2).count == 2, "No stuck buttons")
+        }
+
         let zoom = SillTouchEngine(mode: .trackpad)
         _ = zoom.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
         let spread = ys(movePair(zoom, [sample(0, 330), sample(1, 370)], at: 1.02))
@@ -496,7 +593,8 @@ struct SillControlsTests {
             let deck = SessionHUDPolicy.NotebookDeck(size: CGSize(width: width, height: reference.width / 2), bottom: 21)
             let pad = SessionHUDPolicy.NotebookInput(size: deck.trackpad.size, reference: reference)
             let center = CGPoint(x: pad.size.width / 2, y: pad.size.height / 2)
-            expect(deck.trackpad.minY - deck.keyboard.maxY >= 11.99, "Neutral gap below keyboard")
+            expect(deck.trackpad.minY - deck.keyboard.maxY >= 5.99, "Neutral gap below keyboard")
+            expect(deck.trackpad.width >= width * 0.72, "Expanded trackpad")
             expect(!pad.contains(CGPoint(x: center.x, y: -1), starting: false), "Top rejects outside lifts")
             expect(!pad.contains(CGPoint(x: center.x, y: 4), starting: true), "Top guard rejects accidental touches")
             expect(pad.contains(CGPoint(x: center.x, y: 4), starting: false), "An existing drag may reach the border")
@@ -506,8 +604,10 @@ struct SillControlsTests {
             expect(!pad.contains(edge, starting: true), "Cannot start in extension")
             expect(pad.captured(edge) == edge, "Continue upward and sideways past corner")
             let limit = pad.captured(CGPoint(x: pad.size.width + 50, y: -40))
-            expect(deck.trackpad.minY + limit.y > deck.keyboard.maxY, "Never extend into keys")
-            expect(limit.x == pad.size.width + 22, "Bound lateral travel")
+            expect(limit.y == -40 && !pad.contains(limit, starting: true), "Only an existing contact can follow past keys")
+            expect(limit.x > pad.size.width + 22 && limit.x <= pad.size.width + 50, "More lateral travel")
+            let down = pad.captured(CGPoint(x: center.x, y: pad.size.height + 40))
+            expect(down.y - pad.size.height == -limit.y, "Equal captured travel up and down")
             expect(pad.captured(CGPoint(x: center.x, y: -30)).x == center.x, "Slide along upper limit")
             expect(pad.captured(center) == center, "Return from edge without a new contact")
             expect(pad.contains(center, starting: true), "Guard leaves the pad usable")

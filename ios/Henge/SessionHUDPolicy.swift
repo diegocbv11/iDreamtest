@@ -52,11 +52,14 @@ enum SessionHUDPolicy {
             return hypot(max(0, radius - x), max(0, radius - y)) <= max(0, radius - inset)
         }
 
-        // Only captured contacts get extra travel. Keep the top extension
-        // inside the 12 pt separator and let each axis slide independently.
+        // A touch must start inside the pad. UIKit keeps that touch on its
+        // original view, so crossing a key during a drag cannot type it.
+        // Leave equal headroom for vertical swipes, including at the bottom.
         func captured(_ point: CGPoint) -> CGPoint {
-            CGPoint(x: min(size.width + 22, max(-22, point.x)),
-                    y: min(size.height + 6, max(-10, point.y)))
+            let side = max(22, (reference.height - size.width) / 2)
+            let reach = min(96, max(32, size.height * 0.45))
+            return CGPoint(x: min(size.width + side, max(-side, point.x)),
+                           y: min(size.height + reach, max(-reach, point.y)))
         }
 
         func mapped(_ point: CGPoint) -> CGPoint {
@@ -79,9 +82,12 @@ enum SessionHUDPolicy {
             let side = max(8, width * 0.028)
             keyboard = CGRect(x: side, y: gap, width: width - 2 * side, height: keys)
             let height = min(usable - keys, width * 0.38)
-            let w = min(width * 0.73, max(width * 0.52, height * 1.95))
-            trackpad = CGRect(x: (width - w) / 2, y: keys + gap + separation + (usable - keys - height) / 2,
-                              width: w, height: height)
+            // Grow the pad into the spare palm rests, keeping the key bed and
+            // home-indicator clearance unchanged. Starts still have a 6 pt guard.
+            let w = min(width * 0.82, max(width * 0.72, height * 2.15))
+            let extra = min(6, separation / 2)
+            trackpad = CGRect(x: (width - w) / 2, y: keys + gap + separation + (usable - keys - height) / 2 - extra,
+                              width: w, height: height + extra)
         }
     }
 

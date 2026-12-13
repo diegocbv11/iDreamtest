@@ -20,6 +20,7 @@ struct Trackpad: UIViewRepresentable {
     var scrollSpeed: Double = 0.3
     var reverseScrolling: Bool = false
     var scrollFactor: Double = 1
+    var glide: Double = 0
     var onToggleHud: (() -> Void)? = nil
 
     func makeUIView(context: Context) -> Surface {
@@ -44,6 +45,7 @@ struct Trackpad: UIViewRepresentable {
         view.pointerSpeed = pointerSpeed
         view.scrollSpeed = scrollSpeed
         view.scrollFactor = scrollFactor
+        view.glide = glide
         view.reverseScrolling = reverseScrolling
         view.onToggleHud = onToggleHud
         view.setTouchMode(touchMode)
@@ -66,6 +68,50 @@ struct Trackpad: UIViewRepresentable {
         var scrollSpeed: Double = 0.3
         var reverseScrolling: Bool = false
         var scrollFactor: Double = 1
+        var glide: Double = 0 {
+            didSet { if glide == 0 && engine.isGliding { interruptGlide() } }
+        }
+
+        // All session surfaces send to the same USB device. Finish the old
+        // pair before any surface takes ownership of those contact IDs.
+        private static weak var scrollingSurface: Surface?
+        private var glideLink: CADisplayLink?
+
+        @MainActor private final class GlideTarget: NSObject {
+            weak var surface: Surface?
+
+            @objc func tick(_ link: CADisplayLink) {
+                guard let surface else { link.invalidate(); return }
+                surface.execute(surface.engine.advanceGlide(at: ProcessInfo.processInfo.systemUptime))
+                if !surface.engine.isGliding { surface.invalidateGlideLink() }
+            }
+        }
+
+        private func invalidateGlideLink() {
+            glideLink?.invalidate()
+            glideLink = nil
+            if Self.scrollingSurface === self { Self.scrollingSurface = nil }
+        }
+
+        static func stopScrolling() { scrollingSurface?.interruptGlide() }
+
+        private func interruptGlide() {
+            invalidateGlideLink()
+            execute(engine.stopGlide(tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime)))
+        }
+
+        private func runGlideIfNeeded() {
+            guard engine.isGliding else { invalidateGlideLink(); return }
+            guard glideLink == nil else { return }
+            Self.stopScrolling()
+            Self.scrollingSurface = self
+            let target = GlideTarget()
+            target.surface = self
+            let link = CADisplayLink(target: target, selector: #selector(GlideTarget.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            glideLink = link
+        }
+
         var onToggleHud: (() -> Void)?
 
         var notebookReference: CGSize? = nil
@@ -90,6 +136,7 @@ struct Trackpad: UIViewRepresentable {
         }
 
         func resetInput() {
+            invalidateGlideLink()
             cancelHold()
             cancelFourFingerHold()
             flushPendingClickRelease()
@@ -97,7 +144,7 @@ struct Trackpad: UIViewRepresentable {
         }
 
         func setTouchMode(_ mode: TrackpadTouchMode) {
-            if engine.mode != mode { flushPendingClickRelease() }
+            if engine.mode != mode { invalidateGlideLink(); flushPendingClickRelease() }
             let result = engine.switchMode(to: mode, tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime))
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
@@ -141,6 +188,7 @@ struct Trackpad: UIViewRepresentable {
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             let samples = makeSamples(touches)
             guard !samples.isEmpty else { return }
+            Self.stopScrolling()
             if engine.activeFingerCount > 0, let all = event?.touches(for: self) {
                 // A missing end callback must not turn a new tap into a
                 // multi-finger gesture. Count only continuing contacts.
@@ -152,8 +200,6 @@ struct Trackpad: UIViewRepresentable {
             flushPendingClickRelease()
             if engine.activeFingerCount == 0 {
                 onContact?()
-                lightBuzz.prepare()
-                mediumBuzz.prepare()
             }
             let result = engine.touchesBegan(
                 samples,
@@ -190,7 +236,8 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            if crossedEdge(touches) { resetInput(); return }
+            // An outside lift suppresses a click but does not cancel the
+            // scroll or discard a remaining finger that is still in contact.
             endTouches(touches)
         }
 
@@ -210,11 +257,14 @@ struct Trackpad: UIViewRepresentable {
                 finalSamples: makeSamples(touches),
                 tapsClick: tapsClick,
                 tsMs: SillTouchEngine.ms(time),
-                now: time
+                now: time,
+                suppressTap: crossedEdge(touches),
+                glideAmount: glide
             )
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
             execute(result.actions)
+            runGlideIfNeeded()
         }
 
         private func execute(_ actions: [SillTouchAction]) {

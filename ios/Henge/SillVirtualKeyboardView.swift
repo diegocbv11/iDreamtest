@@ -14,9 +14,9 @@ final class SillKeyboardController: ObservableObject {
     var displaysUppercaseLetters: Bool { machine.displaysUppercaseLetters }
 
     private func sync() {
-        activeModifiers = machine.activeModifiers
-        pressedKeys = machine.pressedKeys
-        capsLockOn = machine.capsLockOn
+        if activeModifiers != machine.activeModifiers { activeModifiers = machine.activeModifiers }
+        if pressedKeys != machine.pressedKeys { pressedKeys = machine.pressedKeys }
+        if capsLockOn != machine.capsLockOn { capsLockOn = machine.capsLockOn }
     }
 
     func toggleModifier(_ code: UInt16) {
@@ -606,6 +606,7 @@ private struct AppleFloatingKeycap: View {
 
     @State private var isTouchDown = false
     @State private var leftKey = false
+    @GestureState private var touchingKey = false
     @State private var previewText: String?
     @State private var previewID = 0
 
@@ -682,6 +683,7 @@ private struct AppleFloatingKeycap: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
+                .updating($touchingKey) { _, active, _ in active = true }
                 .onChanged { value in
                     let face = CGRect(x: 0, y: 0, width: width, height: height)
                     guard !leftKey, !notebook || face.contains(value.startLocation) else { return }
@@ -697,7 +699,7 @@ private struct AppleFloatingKeycap: View {
                         previewID &+= 1
                         previewText = text
                     }
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Trackpad.Surface.stopScrolling()
                     switch spec.kind {
                     case .capsLock:
                         controller.tapCapsLock()
@@ -706,20 +708,27 @@ private struct AppleFloatingKeycap: View {
                     case .standard, .function, .accent:
                         controller.pressKey(spec.code)
                     }
+                    // Submit the key before asking UIKit to initialize haptics.
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
-                .onEnded { _ in
-                    leftKey = false
-                    guard isTouchDown else { return }
-                    isTouchDown = false
-                    switch spec.kind {
-                    case .standard, .function, .accent:
-                        controller.releaseKey(spec.code)
-                    case .capsLock, .modifier:
-                        break
-                    }
-                }
+                .onEnded { _ in finishTouch() }
         )
+        // GestureState also resets on interruption, when onEnded is skipped.
+        .onChange(of: touchingKey) { active in if !active { finishTouch() } }
+        .onDisappear { finishTouch() }
         .accessibilityLabel(spec.label)
+    }
+
+    private func finishTouch() {
+        leftKey = false
+        guard isTouchDown else { return }
+        isTouchDown = false
+        switch spec.kind {
+        case .standard, .function, .accent:
+            if controller.pressedKeys.contains(spec.code) { controller.releaseKey(spec.code) }
+        case .capsLock, .modifier:
+            break
+        }
     }
 
     @ViewBuilder

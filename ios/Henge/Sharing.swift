@@ -411,7 +411,9 @@ final class CameraForwarder: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     private let queue = DispatchQueue(label: "com.henge.camera", qos: .userInitiated)
     private var permissionGeneration = 0
     private var session: AVCaptureSession?
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    // First used by captureOutput on the serial camera queue. Don't create
+    // a GPU context on the UI thread when the Mac reaches its login screen.
+    private lazy var ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var lastFrameNs: UInt64 = 0
     private var negotiatedFrameIndex: Int = 1
     private var pushedFrames: UInt64 = 0

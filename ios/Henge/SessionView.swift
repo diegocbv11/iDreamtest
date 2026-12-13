@@ -49,6 +49,8 @@ struct SessionView: View {
     @StateObject private var sillKeyboard = SillKeyboardController()
     @State private var zoomed = false
     @State private var showDetails = false
+    @State private var showScrollOptions = false
+    @AppStorage(SillTouchEngine.glideKey) private var glide = SillTouchEngine.defaultGlide
     @AppStorage(SillTouchEngine.scrollFactorKey) private var touchScroll = SillTouchEngine.defaultScrollFactor
     @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
     @State private var priorKeyboard: SessionHUDPolicy.KeyboardPresentation = .none
@@ -157,6 +159,12 @@ struct SessionView: View {
             )
             ZStack(alignment: .topLeading) {
                 (landscape || zoomed || docked ? Color.black : Desk.page)
+                if docked && !zoomed {
+                    // Fill the top shell independently of the guest's aspect fit.
+                    Self.aluminum
+                        .frame(width: full.width, height: full.height / 2)
+                        .allowsHitTesting(false)
+                }
                 // One view in every layout: it holds the layer the engine draws into.
                 BootDisplay(display: display, role: .device,
                             request120: lockedDisplay && state == 1 && scenePhase == .active && !display.isExternal)
@@ -182,13 +190,6 @@ struct SessionView: View {
                             RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.5)
                         }
                     }
-                    .background {
-                        if docked && !zoomed {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(Self.aluminum)
-                                .padding(-SessionHUDPolicy.tableRim)
-                        }
-                    }
                     .position(x: layout.screen.midX, y: layout.screen.midY)
                     .frame(width: full.width, height: docked ? full.height / 2 : full.height, alignment: .topLeading)
                     .clipped()
@@ -202,6 +203,7 @@ struct SessionView: View {
                         scrollSpeed: scrollSpeed,
                         reverseScrolling: reverseScrolling,
                         scrollFactor: Device.isPad ? 1 : SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
+                        glide: reduceMotion || Device.isPad ? 0 : glide,
                         onToggleHud: toggleControlsFromGesture
                     )
                     .frame(width: layout.touch.width, height: layout.touch.height)
@@ -311,6 +313,7 @@ struct SessionView: View {
                 }
             }
             .onChange(of: docked) { active in
+                showScrollOptions = false
                 sillKeyboard.releaseAll()
                 if active {
                     priorKeyboard = keyboard
@@ -325,7 +328,7 @@ struct SessionView: View {
                 applyCursor()
             }
             .onChange(of: keyboard) { value in
-                if value != .sill { selectSurface(lower: false) }
+                if value != .sill { showScrollOptions = false; selectSurface(lower: false) }
             }
             .onAppear { shown = layout.shown }
             .onChange(of: layout.shown) { shown = $0 }
@@ -348,7 +351,8 @@ struct SessionView: View {
             if phase != .active { accountTyping?.cancel() }
             guard phase != .active else {
                 display.refresh()
-                InstantResume.cameBack(currentMac)
+                state = henge_vm_state()
+                InstantResume.cameBack(currentMac) { state = 1 }
                 return
             }
             HardwareKeys.releaseAll()
@@ -402,7 +406,7 @@ struct SessionView: View {
         CameraForwarder.shared.unregister()
     }
 
-    private var pointerNeeded: Bool { state == 2 || showDetails || confirmStop || error != nil }
+    private var pointerNeeded: Bool { state == 2 || showDetails || showScrollOptions || confirmStop || error != nil }
 
     // MARK: Layout
 
@@ -550,6 +554,7 @@ struct SessionView: View {
                 scrollSpeed: scrollSpeed,
                 reverseScrolling: reverseScrolling,
                 scrollFactor: SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
+                glide: reduceMotion || Device.isPad ? 0 : glide,
                 onToggleHud: toggleControlsFromGesture
             )
             .frame(width: pad.width, height: pad.height)
@@ -560,6 +565,25 @@ struct SessionView: View {
             .contentShape(outline)
             .accessibilityLabel("Trackpad")
             .position(x: pad.midX, y: pad.midY)
+            let margin = size.width - pad.maxX
+            if margin >= 54 {
+                Button { showScrollOptions = true } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color.black.opacity(0.58))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ajustar rolagem")
+                .popover(isPresented: $showScrollOptions) {
+                    TouchScrollControls()
+                        .padding()
+                        .frame(width: 310)
+                        .presentationCompactAdaptation(.popover)
+                }
+                .position(x: size.width - margin / 2, y: pad.midY)
+            }
         }
     }
 
@@ -606,6 +630,7 @@ struct SessionView: View {
                     scrollSpeed: scrollSpeed,
                     reverseScrolling: reverseScrolling,
                     scrollFactor: Device.isPad ? 1 : SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
+                    glide: reduceMotion || Device.isPad ? 0 : glide,
                     onToggleHud: toggleControlsFromGesture
                 )
                 if compact {
@@ -906,6 +931,9 @@ struct SessionView: View {
     private var details: some View {
         NavigationStack {
             List {
+                if !Device.isPad {
+                    Section("Rolagem por toque") { TouchScrollControls() }
+                }
                 Section(phase) {
                     let ramText = bootRAM % 1024 == 0
                         ? "\(bootRAM / 1024) GB"
