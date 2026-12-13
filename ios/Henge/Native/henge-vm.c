@@ -233,7 +233,7 @@ static int boot_or_resume(const char *rom, const char *disk, const char *aux, ui
         snprintf(err, errlen, "Henge has no JIT region. Turn on JIT first.");
         return failed_start();
     }
-    HvVmConfig c = {.rom = rom, .disk = disk, .aux = aux, .ecid = ecid, .seed = seed, .ram_mb = ram_mb, .ncpus = cpus, .log = 1,
+    HvVmConfig c = {.rom = rom, .disk = disk, .aux = aux, .ecid = ecid, .seed = seed, .ram_mb = ram_mb, .ncpus = cpus, .restoring = resume != NULL, .log = 1,
                     .serial = identity_serial[0] ? identity_serial : NULL,
                     .model = identity_model[0] ? identity_model : NULL,
                     .soc_name = identity_soc[0] ? identity_soc : NULL,

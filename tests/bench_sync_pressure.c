@@ -60,10 +60,10 @@ int main(void) {
     while (!atomic_load(&ready)) sched_yield();
     sample(0, 1, 0);
     sample(2, 1, 1);
-    sample(2, 0, 0);
+    sample(2, 0, 1);
     sample(1, 0, 1);
     sample(2, 1, 1);
-    sample(2, 0, 0);
+    sample(2, 0, 1);
     atomic_store(&done, 1);
     pthread_join(worker, NULL);
     hv_machine_free(&machine);

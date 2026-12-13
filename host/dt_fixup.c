@@ -44,7 +44,7 @@ static _Atomic int scan_busy; /* 1 while the scan thread is inside a pass; stop(
                                  thread reads is never freed under it (a guest restart tore the machine down
                                  while the thread still scanned -> SIGSEGV in hv_dt_fixup_poll) */
 static int total_changed, diag, identity_logged;
-static double started, last_pass;
+static double started, last_pass, next_search;
 static uint64_t tracked[8];
 static int ntracked;
 static uint64_t final_off, final_len; /* the tree boot_args names, once known */
@@ -496,7 +496,7 @@ int hv_dt_fixup_start(uint8_t *r, uint64_t size, uint64_t base, const char *prod
     property_scan_at = 0;
     passes = magic_seen = magic_valid = string_hits = 0;
     magic_logged = ba_logged = 0;
-    started = last_pass = 0;
+    started = last_pass = next_search = 0;
     if (!r) return 0;
     if (product_name && *product_name) {
         if (strlen(product_name) > strlen(STOCK_NAME))
@@ -674,6 +674,7 @@ static int looks_like_tree(const uint8_t *b, uint64_t avail) {
 static void find_boot_args_tree(void) {
     if (have_final) return;
     for (uint64_t off = 0; off + 0x1000 <= ram_size; off += 0x4000) {
+        if (!(off & 0x7fffff) && !atomic_load(&active)) return;
         const uint64_t *q = (const uint64_t *)(ram + off);
         const uint16_t *h = (const uint16_t *)(ram + off);
         if (h[0] < 2 || h[0] > 3 || h[1] < 1 || h[1] > 3) continue; /* revision, version */
@@ -808,6 +809,20 @@ static int patch_fdt_containing(uint64_t hoff) {
     return 0;
 }
 
+/* CPU 0 waits for this thread when graphics starts. Check for shutdown
+   between chunks instead of holding up the first frame for a whole scan. */
+static const uint8_t *search_ram(uint64_t pos, const char *needle, size_t len) {
+    const uint64_t step = 8ull << 20;
+    while (pos + len <= ram_size && atomic_load(&active)) {
+        uint64_t bytes = ram_size - pos;
+        if (bytes > step + len - 1) bytes = step + len - 1;
+        const uint8_t *hit = memmem(ram + pos, bytes, needle, len);
+        if (hit) return hit;
+        pos += step; /* overlap covers a match that straddles the boundary */
+    }
+    return NULL;
+}
+
 /* A tree is not always found by its product name: iBoot on a Sonoma guest builds one whose name
    is already the chosen one, while its serial, board serial, model number and UUID are still the
    firmware's. Every one of those trees has a serial-number property, so its name anchors the tree
@@ -825,7 +840,7 @@ static void find_by_property(void) {
        (Sonoma's garbled serial; macOS 27's VirtualMac2,1 model identifier). Copies
        already tracked or held need no search, so their hits are skipped. */
     while (pos + sizeof marker <= ram_size && hits < 64) {
-        const uint8_t *hit = memmem(ram + pos, ram_size - pos, marker, sizeof marker);
+        const uint8_t *hit = search_ram(pos, marker, sizeof marker);
         if (!hit) break;
         uint64_t hoff = (uint64_t)(hit - ram);
         pos = hoff + sizeof marker;
@@ -853,7 +868,7 @@ static void find_by_string(void) {
     uint64_t pos = 0;
     int hits = 0;
     while (pos + nlen <= ram_size) {
-        const uint8_t *hit = memmem(ram + pos, ram_size - pos, STOCK_NAME, nlen);
+        const uint8_t *hit = search_ram(pos, STOCK_NAME, nlen);
         if (!hit) break;
         uint64_t hoff = (uint64_t)(hit - ram);
         string_hits++;
@@ -913,8 +928,12 @@ static void scan_pass(void) {
             total_changed += n;
         }
     }
+    /* Maintain known trees on every pass, but don't immediately repeat
+       multi-gigabyte discovery when a scan itself takes longer than 50 ms. */
+    if (!atomic_load(&active) || now() < next_search) return;
     /* Page-aligned trees anywhere in RAM: iBoot may load the tree high. */
     for (uint64_t off = 0; off + 40 <= ram_size; off += 0x1000) {
+        if (!(off & 0x7fffff) && !atomic_load(&active)) return;
         const uint8_t *b = ram + off;
         if (b[0] != 0xd0 || b[1] != 0x0d || b[2] != 0xfe || b[3] != 0xed) continue;
         magic_seen++;
@@ -932,11 +951,15 @@ static void scan_pass(void) {
     /* Finer: iBoot's heap allocations are 16-byte aligned, not always page-aligned. */
     uint64_t limit = ram_size < SCAN_WINDOW ? ram_size : SCAN_WINDOW;
     for (uint64_t off = 0; off + 40 <= limit; off += 16) {
+        if (!(off & 0x7fffff) && !atomic_load(&active)) return;
         const uint8_t *b = ram + off;
         if (b[0] == 0xd0 && b[1] == 0x0d && b[2] == 0xfe && b[3] == 0xed) consider(off, limit - off);
     }
+    if (!atomic_load(&active)) return;
     find_boot_args_tree();
+    if (!atomic_load(&active)) return;
     find_by_string();
+    next_search = now() + (have_final ? 1.0 : 0.15);
 }
 
 void hv_dt_fixup_poll(void) {
@@ -965,7 +988,7 @@ static void *scan_thread(void *arg) {
     (void)arg;
     while (atomic_load(&active)) {
         hv_dt_fixup_poll();
-        usleep(1000);
+        usleep(have_final ? 1000 : 5000);
     }
     atomic_store(&scan_busy, 0);
     return NULL;

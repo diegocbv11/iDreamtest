@@ -537,10 +537,12 @@ struct SessionView: View {
                 .allowsHitTesting(false)
             sessionKeyboard(docked: true)
                 .frame(width: deck.keyboard.width, height: deck.keyboard.height)
+                .contentShape(Rectangle())
                 .position(x: deck.keyboard.midX, y: deck.keyboard.midY)
             Trackpad(
                 acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
-                notebookPad: true,
+                notebookReference: CGSize(width: max(layout.full.width, layout.full.height),
+                                          height: min(layout.full.width, layout.full.height)),
                 onContact: { selectSurface(lower: true) },
                 touchMode: .trackpad,
                 pointerSpeed: mouseSpeed,

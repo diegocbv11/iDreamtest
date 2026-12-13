@@ -2,6 +2,24 @@
 #include <assert.h>
 
 int main(void) {
+    for (unsigned hz = 30; hz <= 120; hz *= 2) {
+        assert(hv_present_delay(0, hz, 1) == 0);
+        assert(hv_present_delay(2, hz, 2 + 1.0 / hz) == 0);
+        assert(hv_present_delay(2, hz, 3) == 0);
+        double delay = hv_present_delay(2, hz, 2.001);
+        assert(delay > 1.0 / hz - 0.00101 && delay < 1.0 / hz - 0.00099);
+        /* Multiple requests within a frame wait for the same deadline. */
+        double last = 1;
+        unsigned submitted = 0;
+        for (int i = 1; i <= 480; ++i) {
+            double now = 1 + i / 480.0;
+            if (hv_present_delay(last, hz, now) == 0) {
+                last = now;
+                submitted++;
+            }
+        }
+        assert(submitted == hz);
+    }
     HvPresentationRate locked = {.lock120 = 1};
     assert(hv_present_hz(&locked, 120, 0, 0) == 120);
     assert(hv_present_hz(&locked, 120, 1, 1) == 120);

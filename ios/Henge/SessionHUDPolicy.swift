@@ -31,6 +31,28 @@ enum SessionHUDPolicy {
                       width: h * aspect, height: h)
     }
 
+    // Keep the small pad's physical hit area independent of its HID scale.
+    // Translate, never stretch: a point of travel equals one point on the
+    // unfolded landscape screen, including tap slop and two-finger motion.
+    struct NotebookInput {
+        let size: CGSize
+        let reference: CGSize
+
+        func contains(_ point: CGPoint, starting: Bool) -> Bool {
+            let inset: CGFloat = starting ? 3 : 0
+            let radius = min(13, size.height * 0.1)
+            let x = min(point.x, size.width - point.x)
+            let y = min(point.y, size.height - point.y)
+            guard x >= inset, y >= inset, !starting || point.y >= 6 else { return false }
+            return hypot(max(0, radius - x), max(0, radius - y)) <= max(0, radius - inset)
+        }
+
+        func mapped(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x + (reference.width - size.width) / 2,
+                    y: point.y + (reference.height - size.height) / 2)
+        }
+    }
+
     struct NotebookDeck {
         let keyboard: CGRect
         let trackpad: CGRect
@@ -38,13 +60,14 @@ enum SessionHUDPolicy {
         init(size: CGSize, bottom: CGFloat) {
             let width = size.width
             let gap = max(6, min(12, width * 0.016))
-            let usable = max(1, size.height - max(bottom, gap) - gap * 2)
+            let separation = max(12, gap)
+            let usable = max(1, size.height - max(bottom, gap) - gap - separation)
             let keys = min(usable * 0.63, width * 0.40)
             let side = max(8, width * 0.028)
             keyboard = CGRect(x: side, y: gap, width: width - 2 * side, height: keys)
             let height = min(usable - keys, width * 0.36)
             let w = min(width * 0.68, max(width * 0.48, height * 1.86))
-            trackpad = CGRect(x: (width - w) / 2, y: keys + 2 * gap + (usable - keys - height) / 2,
+            trackpad = CGRect(x: (width - w) / 2, y: keys + gap + separation + (usable - keys - height) / 2,
                               width: w, height: height)
         }
     }

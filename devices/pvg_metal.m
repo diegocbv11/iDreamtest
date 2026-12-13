@@ -2569,8 +2569,8 @@ static NSString *const screen_shaders = @"#include <metal_stdlib>\n"
         // Never block the guest worker or wake for an unchanged screen.
         double start = now_seconds();
         double hz = hv_present_hz(&presentation_rate, selected_hz, hv_host_heat_level(), start);
-        double delay = last_present_start + 1.0 / hz - start;
-        if (hz < 120 && delay > 0.0001) {
+        double delay = hv_present_delay(last_present_start, hz, start);
+        if (delay > 0) {
             os_unfair_lock_unlock(&screen_lock);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            presenter, ^{ [self presentLoop]; });

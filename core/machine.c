@@ -269,7 +269,9 @@ void hv_cpu_sync(HvCpu *self, HvCpu *target, uint64_t seq) {
         ack_wake(s);
     }
     int mode = hv_knob[HV_K_SYNCWAIT];
-    int sleep = mode == 2 ? __atomic_load_n(&host_thermal_pressure, __ATOMIC_RELAXED) : mode;
+    /* Keep short cross-CPU handoffs cheap, but never repeatedly yield a
+       full core for a descheduled peer in adaptive mode. */
+    unsigned spin_limit = mode == 2 && !hv_host_hot() ? 256u : 64u;
     int probed = !t0, probed_long = !t0;
     if (s) __atomic_store_n(&s->phase, HV_PHASE_SYNC, __ATOMIC_RELAXED);
     for (uint32_t spins = 0;; spins++) {
@@ -293,7 +295,7 @@ void hv_cpu_sync(HvCpu *self, HvCpu *target, uint64_t seq) {
         }
         if (!__atomic_load_n(&t->tlb_live, __ATOMIC_SEQ_CST)) break; /* parked: it does the work before it runs again */
         if (self) hv_cpu_process_requests(self);
-        if (sleep && spins >= 64) {
+        if (mode && spins >= spin_limit) {
             __atomic_add_fetch(&t->ack_waiters, 1, __ATOMIC_SEQ_CST);
             /* Asleep until ack_seq's low word moves or 100 us pass (a missed wake costs no more than that). */
             if (__atomic_load_n(&t->ack_seq, __ATOMIC_SEQ_CST) == ack && __atomic_load_n(&t->tlb_live, __ATOMIC_SEQ_CST))

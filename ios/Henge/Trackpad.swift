@@ -12,7 +12,7 @@ struct Trackpad: UIViewRepresentable {
     static let revealTap = Notification.Name("henge.trackpad.revealTap")
 
     var acceptsInput = true
-    var notebookPad = false
+    var notebookReference: CGSize? = nil
     var onContact: (() -> Void)? = nil
     var touchMode: TrackpadTouchMode = .trackpad
     var screenRect: CGRect = .zero
@@ -35,7 +35,10 @@ struct Trackpad: UIViewRepresentable {
     private func applyConfig(to view: Surface) {
         if view.isUserInteractionEnabled && !acceptsInput { view.resetInput() }
         view.isUserInteractionEnabled = acceptsInput
-        view.notebookPad = notebookPad
+        if view.notebookReference != notebookReference {
+            view.resetInput()
+            view.notebookReference = notebookReference
+        }
         view.onContact = onContact
         view.screenRect = screenRect
         view.pointerSpeed = pointerSpeed
@@ -65,9 +68,9 @@ struct Trackpad: UIViewRepresentable {
         var scrollFactor: Double = 1
         var onToggleHud: (() -> Void)?
 
-        var notebookPad = false
+        var notebookReference: CGSize? = nil
         var onContact: (() -> Void)?
-        private var tapsClick: Bool { notebookPad || VolumeClicks.inputMode == .touchscreen }
+        private var tapsClick: Bool { notebookReference != nil || VolumeClicks.inputMode == .touchscreen }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -101,13 +104,35 @@ struct Trackpad: UIViewRepresentable {
             execute(result.actions)
         }
 
+        private var pad: SessionHUDPolicy.NotebookInput? {
+            notebookReference.map { .init(size: bounds.size, reference: $0) }
+        }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            guard let pad else { return super.point(inside: point, with: event) }
+            return pad.contains(point, starting: true)
+        }
+
+        // UIKit keeps delivering a captured touch outside its original view.
+        // Cancel before forwarding a crossing, even if it happens only on lift.
+        private func crossedEdge(_ touches: Set<UITouch>) -> Bool {
+            guard let pad else { return false }
+            return touches.contains { touch in
+                touch.type != .indirectPointer && !pad.contains(touch.location(in: self), starting: false)
+            }
+        }
+
         private func makeSamples(_ touches: Set<UITouch>) -> [SillTouchSample] {
-            touches.compactMap { touch in
+            let area = pad
+            return touches.compactMap { touch in
                 guard touch.type != .indirectPointer else { return nil }
+                let current = touch.location(in: self)
+                let previous = touch.previousLocation(in: self)
+                if touch.phase == .began, let area, !area.contains(current, starting: true) { return nil }
                 return SillTouchSample(
                     token: ObjectIdentifier(touch).hashValue,
-                    location: touch.location(in: self),
-                    previousLocation: touch.previousLocation(in: self),
+                    location: area?.mapped(current) ?? current,
+                    previousLocation: area?.mapped(previous) ?? previous,
                     timestamp: touch.timestamp
                 )
             }
@@ -132,7 +157,7 @@ struct Trackpad: UIViewRepresentable {
             }
             let result = engine.touchesBegan(
                 samples,
-                viewSize: bounds.size,
+                viewSize: notebookReference ?? bounds.size,
                 screenRect: screenRect,
                 tapsClick: tapsClick,
                 now: samples.map(\.timestamp).min() ?? ProcessInfo.processInfo.systemUptime
@@ -145,12 +170,13 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if crossedEdge(touches) { resetInput(); return }
             let samples = makeSamples(touches)
             guard !samples.isEmpty else { return }
             let ts = event?.timestamp ?? samples[0].timestamp
             let result = engine.touchesMoved(
                 samples,
-                viewSize: bounds.size,
+                viewSize: notebookReference ?? bounds.size,
                 screenRect: screenRect,
                 tapsClick: tapsClick,
                 pointerSpeed: pointerSpeed,
@@ -165,6 +191,7 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if crossedEdge(touches) { resetInput(); return }
             endTouches(touches)
         }
 

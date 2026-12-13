@@ -605,6 +605,7 @@ private struct AppleFloatingKeycap: View {
     let reduceMotion: Bool
 
     @State private var isTouchDown = false
+    @State private var leftKey = false
     @State private var previewText: String?
     @State private var previewID = 0
 
@@ -681,7 +682,15 @@ private struct AppleFloatingKeycap: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { _ in
+                .onChanged { value in
+                    let face = CGRect(x: 0, y: 0, width: width, height: height)
+                    guard !leftKey, !notebook || face.contains(value.startLocation) else { return }
+                    if notebook && !face.insetBy(dx: -4, dy: -4).contains(value.location) {
+                        leftKey = true
+                        if isTouchDown && controller.pressedKeys.contains(spec.code) { controller.releaseKey(spec.code) }
+                        isTouchDown = false
+                        return
+                    }
                     guard !isTouchDown else { return }
                     isTouchDown = true
                     if showPreview, let text = spec.preview(uppercase: controller.displaysUppercaseLetters, shifted: controller.isShifted) {
@@ -699,6 +708,8 @@ private struct AppleFloatingKeycap: View {
                     }
                 }
                 .onEnded { _ in
+                    leftKey = false
+                    guard isTouchDown else { return }
                     isTouchDown = false
                     switch spec.kind {
                     case .standard, .function, .accent:

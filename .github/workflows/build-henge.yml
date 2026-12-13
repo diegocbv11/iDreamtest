@@ -57,6 +57,9 @@ jobs:
           "$RUNNER_TEMP/sonoma"
           make test-sill-controls test-input-delivery build/test_virtual_mac_memory
           build/test_virtual_mac_memory
+          make build/test_dt_fixup build/bench_sync_pressure
+          build/test_dt_fixup
+          build/bench_sync_pressure
           make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs
           build/test_dns_lifecycle
           cc tests/test_link_recovery.c -o "$RUNNER_TEMP/link_test" && "$RUNNER_TEMP/link_test"

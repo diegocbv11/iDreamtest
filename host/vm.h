@@ -17,6 +17,7 @@ typedef struct HvVmConfig {
     uint64_t ecid, seed;      /* the machine identity the disk was installed with */
     uint64_t ram_mb;
     int ncpus;
+    int restoring;            /* guest RAM comes from a saved session, not a fresh firmware boot */
     int log;                  /* m->log */
     int no_net, no_sound;
     int installer;            /* boot the ROM in DFU mode with the USB device port (installing macOS) */

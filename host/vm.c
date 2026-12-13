@@ -329,7 +329,9 @@ int hv_vm_create(const HvVmConfig *c, char *err, size_t errlen) {
     hv_vmapple_reset_cpu(&board);
     hv_legacy_vmm_configure(&m);
     hv_dt_fixup_set_identity(c->installer ? NULL : &id);
-    dt_fixup_on = !c->installer && hv_dt_fixup_start(board.ram, board.ram_size, VMAPPLE_MEM,
+    /* A snapshot already contains its boot tree. Do not scan or write
+       partially restored RAM while the snapshot loader is unpacking it. */
+    dt_fixup_on = !c->installer && !c->restoring && hv_dt_fixup_start(board.ram, board.ram_size, VMAPPLE_MEM,
                                                      c->product_name && *c->product_name ? c->product_name : id.product_name,
                                                      c->model_id && *c->model_id ? c->model_id : id.model);
     if (dt_fixup_on) hv_dt_fixup_run();

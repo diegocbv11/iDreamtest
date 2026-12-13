@@ -470,6 +470,26 @@ struct SillControlsTests {
                 }
             }
         }
+        for width in [CGFloat(420), 660, 960] {
+            let reference = CGSize(width: width * ratio, height: width)
+            let deck = SessionHUDPolicy.NotebookDeck(size: CGSize(width: width, height: reference.width / 2), bottom: 21)
+            let pad = SessionHUDPolicy.NotebookInput(size: deck.trackpad.size, reference: reference)
+            let center = CGPoint(x: pad.size.width / 2, y: pad.size.height / 2)
+            expect(deck.trackpad.minY - deck.keyboard.maxY >= 11.99, "Neutral gap below keyboard")
+            expect(!pad.contains(CGPoint(x: center.x, y: -1), starting: false), "Crossing the top cancels input")
+            expect(!pad.contains(CGPoint(x: center.x, y: 4), starting: true), "Top guard rejects accidental touches")
+            expect(pad.contains(CGPoint(x: center.x, y: 4), starting: false), "An existing drag may reach the border")
+            expect(!pad.contains(.zero, starting: false), "Rounded corner is inactive")
+            expect(!pad.contains(CGPoint(x: pad.size.width + 1, y: center.y), starting: false), "Side edge cancels input")
+            expect(pad.contains(center, starting: true), "Guard leaves the pad usable")
+            for delta in [CGPoint(x: 30, y: 0), CGPoint(x: -20, y: 15), CGPoint(x: 0, y: -24)] {
+                let p = CGPoint(x: center.x + delta.x, y: center.y + delta.y)
+                let expected = CGPoint(x: reference.width / 2 + delta.x, y: reference.height / 2 + delta.y)
+                let desk = SillTouchEngine.sensorPoint(location: pad.mapped(p), in: reference)
+                let open = SillTouchEngine.sensorPoint(location: expected, in: reference)
+                expect(desk == open, "Same physical motion on small and full trackpads")
+            }
+        }
         let panel = CGRect(x: 40, y: 12, width: 960, height: 660)
         for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             let pt = CGPoint(x: panel.minX + CGFloat(x) * panel.width, y: panel.minY + CGFloat(y) * panel.height)

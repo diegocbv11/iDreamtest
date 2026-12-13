@@ -6,6 +6,14 @@ typedef struct {
     int serious, lock120;
 } HvPresentationRate;
 
+/* Pace requests including cursor-only updates at the selected rate. A
+   wake a fraction early is preferable to missing the next display refresh. */
+static inline double hv_present_delay(double last, double hz, double now) {
+    if (last <= 0 || hz <= 0 || now < last) return 0;
+    double delay = last + 1.0 / hz - now;
+    return delay > 0.0001 ? delay : 0;
+}
+
 static inline double hv_present_hz(HvPresentationRate *rate, unsigned selected,
                                    int pressure, double now) {
     if (rate->lock120 && selected == 120) return pressure >= 3 ? 20 : 120;

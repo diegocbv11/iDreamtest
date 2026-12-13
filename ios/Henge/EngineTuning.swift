@@ -15,7 +15,8 @@ enum EngineTuning {
     static let defaults: [String: String] = [
         "HV_HZ": "60",
         "HV_WFI_SPIN": "0",    // microseconds an idle CPU watches for work before sleeping
-        "HV_SYNC_WAIT": "2",   // park long inter-CPU waits under serious or critical host heat pressure
+        "HV_SYNC_WAIT": "2",   // park long CPU waits earlier under thermal pressure
+        "HV_RAM_NO_PREFAULT": "1", // fault file-backed pages on demand instead of dirtying all RAM at boot
         "HV_FLUSH": "2",       // disk flush: F_BARRIERFSYNC, ordered but without a full fsync
         "HV_QOS": "init",      // leave interactive priority to input and presentation by default
         "HV_SHADER_DUMP": "0", // Avoid diagnostic library writes on application launch.
