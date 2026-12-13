@@ -1505,6 +1505,50 @@ void hv_xhci_touch(HvXhci *x, int id, int phase, int px, int py, uint32_t ts_ms)
     if (phase != 1) hv_machine_wake(x->m); /* moves are published by touch_frame */
 }
 
+/* Keep a two-finger gesture intact across the USB boundary. A sequence of
+   single downs/ups briefly looks like pointer motion and advances the report
+   clock by an extra millisecond per transition. Publish only complete phases. */
+void hv_xhci_touch_pair(HvXhci *x, int phase, int a, int ax, int ay, int b, int bx, int by, uint32_t ts_ms) {
+    if (!x || phase < 0 || phase > 2 || a == b || a < 1 || a > 15 || b < 1 || b > 15) return;
+    if (phase != 2 && (ax < 0 || ax > HV_TP_SENSOR_X || bx < 0 || bx > HV_TP_SENSOR_X ||
+                       ay < 0 || ay > HV_TP_SENSOR_Y || by < 0 || by > HV_TP_SENSOR_Y)) return;
+    pthread_mutex_lock(&x->mu);
+    struct HvTpFinger *first = NULL, *second = NULL;
+    int available = 0, queued = 0;
+    for (int i = 0; i < HV_TP_FINGERS; i++) {
+        struct HvTpFinger *f = &x->tp_fingers[i];
+        if (!f->in) available++;
+        else if (f->id == a) first = f;
+        else if (f->id == b) second = f;
+    }
+    if (phase == 0 && available < (!first + !second)) goto done;
+    if (phase != 1) {
+        /* A fresh down can replace contacts from an interrupted surface.
+           State 3 is dormant after USB reset and must never be replayed. */
+        if (first && first->state != 3) { first->state = 7; queued = 1; }
+        if (second && second->state != 3) { second->state = 7; queued = 1; }
+        if (queued) tp_queue(x, ts_ms);
+        if (first) first->in = 0;
+        if (second) second->in = 0;
+        if (phase == 2) {
+            if (queued) tp_queue(x, ts_ms);
+            goto done;
+        }
+        first = tp_new_finger(x);
+        first->in = 1;
+        second = tp_new_finger(x);
+    }
+    if (first && second) {
+        *first = (struct HvTpFinger){.in = 1, .id = a, .x = ax, .y = ay, .state = 4};
+        *second = (struct HvTpFinger){.in = 1, .id = b, .x = bx, .y = by, .state = 4};
+        tp_queue(x, ts_ms);
+        queued = 1;
+    }
+done:
+    pthread_mutex_unlock(&x->mu);
+    if (queued) hv_machine_wake(x->m);
+}
+
 /* Commit one frame with the current state of all the fingers: a move batch ends
    here, so a gesture's fingers all land in the same report. */
 void hv_xhci_touch_frame(HvXhci *x, uint32_t ts_ms) {

@@ -126,6 +126,8 @@ void hv_xhci_key_linux(HvXhci *x, uint16_t code, int down);
    own clock (ms); the guest divides position deltas by timestamp deltas to get
    speed, so it must be the sample time, not the moment we happen to process it. */
 void hv_xhci_touch(HvXhci *x, int id, int phase, int px, int py, uint32_t ts_ms);
+/* Complete two-contact sample. No separate frame commit is needed. */
+void hv_xhci_touch_pair(HvXhci *x, int phase, int a, int ax, int ay, int b, int bx, int by, uint32_t ts_ms);
 /* Any thread: send one frame with every finger's current state (ends a move batch),
    stamped with the touch sample's own clock (ms). */
 void hv_xhci_touch_frame(HvXhci *x, uint32_t ts_ms);

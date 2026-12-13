@@ -490,8 +490,15 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
     struct __attribute__((packed)) { uint64_t off; uint32_t len; uint32_t tag, size; } h;
     if (hv_pvg_lite_task_read(lite, task, at, &h, sizeof h)) return nil;
     if (!h.len) return nil;
-    NSMutableData *lib = [NSMutableData dataWithLength:h.len];
-    if (hv_pvg_lite_task_read(lite, task, h.off, lib.mutableBytes, h.len)) return nil;
+    // The guest may replace these pages immediately. Take a single immutable
+    // snapshot that also serves as the shader cache key across app launches.
+    void *bytes = malloc(h.len);
+    if (!bytes) return nil;
+    if (hv_pvg_lite_task_read(lite, task, h.off, bytes, h.len)) {
+        free(bytes);
+        return nil;
+    }
+    NSData *lib = [NSData dataWithBytesNoCopy:bytes length:h.len freeWhenDone:YES];
     // Shared macOS frameworks submit identical shaders across applications.
     // Match all original bytes, never a guest address. Keep a fresh function
     // for each guest object, and skip caching diagnostic captures.
@@ -519,11 +526,12 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
     id<MTLLibrary> library = nil;
     int last_stage = no_relabel ? 0 : start_stage >= 3 ? 3 : 2, loaded_at = -1;
     for (int stage = no_relabel ? 0 : start_stage; stage <= last_stage && !library; stage = stage ? stage + 1 : 2) {
-        NSMutableData *try = lib;
+        NSData *try = lib;
         if (stage) {
-            try = [lib mutableCopy];
+            NSMutableData *relabelled = [lib mutableCopy];
             const char *why = NULL;
-            if (hv_metallib_relabel(try.mutableBytes, try.length, stage, &why) <= 0) continue;
+            if (hv_metallib_relabel(relabelled.mutableBytes, relabelled.length, stage, &why) <= 0) continue;
+            try = relabelled;
             if (why) [self complain:[NSString stringWithFormat:@"library: relabelled (stage %d) only in part: %s", stage, why]];
         }
         dispatch_data_t data = dispatch_data_create(try.bytes, try.length, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
@@ -566,21 +574,28 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
             shader_libraries.countLimit = 96;
             shader_libraries.totalCostLimit = 4 * 1024 * 1024;
         }
-        [shader_libraries setObject:library forKey:[lib copy] cost:h.len];
+        [shader_libraries setObject:library forKey:lib cost:h.len];
     }
     return function;
 }
 
 - (id)makeSerialized:(uint64_t)at length:(uint32_t)size task:(uint32_t)task {
-    NSMutableData *all = [NSMutableData dataWithLength:size];
-    if (hv_pvg_lite_task_read(lite, task, at, all.mutableBytes, size)) return nil;
-    const uint32_t *w = all.bytes;
+    // Small samplers, fences and stencil records don't need heap storage.
+    // Larger records stay alive until dispatch_data_create copies the payload.
+    if (size < sizeof(uint32_t)) return nil;
+    uint32_t local[64];
+    __attribute__((objc_precise_lifetime)) NSMutableData *all =
+        size > sizeof local ? [NSMutableData dataWithLength:size] : nil;
+    if (size > sizeof local && !all) return nil;
+    uint32_t *w = all ? all.mutableBytes : local;
+    if (hv_pvg_lite_task_read(lite, task, at, w, size)) return nil;
     uint32_t tag = w[0];
+    if ((tag == 0xe || tag == 0x33 || tag == 0xb) && (size < 16 || w[3] > size - 16)) return nil;
     if (tag == 0xe || tag == 0x33) { /* render or tile pipeline: {tag, size, ref, length, data} */
         id<HvMetalSPI> spi = (id)device;
         HvContext *ctx = [HvContext new];
         ctx->replay = self, ctx->task = task;
-        dispatch_data_t data = dispatch_data_create((const uint8_t *)all.bytes + 16, w[3], NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        dispatch_data_t data = dispatch_data_create(w + 4, w[3], NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
         id descriptor = tag == 0xe ? [spi newRenderPipelineDescriptorWithSerializedData:data deserializationContext:ctx]
                                    : [spi newTileRenderPipelineDescriptorWithSerializedData:data deserializationContext:ctx];
         if (!descriptor || ctx->failure) {
@@ -613,7 +628,7 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
         id<HvMetalSPI> spi = (id)device;
         HvContext *ctx = [HvContext new];
         ctx->replay = self, ctx->task = task;
-        dispatch_data_t data = dispatch_data_create((const uint8_t *)all.bytes + 16, w[3], NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        dispatch_data_t data = dispatch_data_create(w + 4, w[3], NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
         ctx->standIn = [self computeStandIn];
         id descriptor = [spi newComputePipelineDescriptorWithSerializedData:data deserializationContext:ctx];
         if (!descriptor || ctx->failure) {
@@ -627,6 +642,7 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
         return state;
     }
     if (tag == 3) { /* sampler: {tag, size, ref, bits, lod min, lod max, ...} */
+        if (size < 28) return nil;
         uint64_t bits;
         memcpy(&bits, w + 3, 8);
         MTLSamplerDescriptor *d = [MTLSamplerDescriptor new];
@@ -652,12 +668,14 @@ static MTLTextureDescriptor *descriptor_v2(const uint8_t *d) {
     }
     if (tag == 0xd) return [device newFence];
     if (tag == 4) { /* depth and stencil: {tag, size, ref, flags, front {ops, read, write}, back {...}} */
+        if (size < 16) return nil;
         MTLDepthStencilDescriptor *d = [MTLDepthStencilDescriptor new];
         uint32_t f = w[3];
         d.depthCompareFunction = (MTLCompareFunction)(f & 7);
         d.depthWriteEnabled = (f >> 3) & 1;
         for (int side = 0; side < 2; side++) {
             if (!((f >> (4 + side)) & 1)) continue;
+            if (size < 28u + 12u * (unsigned)side) return nil;
             const uint32_t *t = w + 4 + side * 3;
             MTLStencilDescriptor *sd = [MTLStencilDescriptor new];
             sd.stencilCompareFunction = (MTLCompareFunction)(t[0] & 7);
@@ -1072,6 +1090,9 @@ static void sync_iosurface(HvObject *s) {
         uint32_t a32, r32;
         memcpy(&a32, desc + 0x10, 4), memcpy(&r32, desc + 0x1c, 4);
         alloc = a32, row = r32, first = 0;
+        // Sonoma often announces an ID before its pages are published.
+        // Retry on the next lookup without constructing an empty surface.
+        if (!alloc || !(list & 1)) return nil;
     }
     surface = [HvObject new];
     if (compact) memcpy(surface->described, desc, sizeof surface->described);
@@ -1281,11 +1302,16 @@ static void sync_iosurface(HvObject *s) {
         if (replaced) o->retries = 0;
         if ((!o->object || replaced) && (e[0] & 0xff) == OBJ_MAPPED_TEXTURE && o->retries < 600) {
             uint32_t tries = o->retries + 1;
-            o = nil;
-            HvObject *again = [HvObject new];
-            memcpy(again->entry, e, 12);
+            // While waiting for Sonoma to fill the descriptor, reuse only a
+            // completely unbound placeholder. Keep previous valid objects
+            // intact for work already queued on Metal.
+            HvObject *again = o;
+            if (o->object || o->surface) {
+                again = [HvObject new];
+                memcpy(again->entry, e, 12);
+                [objs setObject:again forRef:ref];
+            }
             again->retries = tries;
-            [objs setObject:again forRef:ref];
             uint64_t at = (uint64_t)e[2] << 32 | e[1];
             [self makeMappedTexture:again at:at task:task];
             static int told;

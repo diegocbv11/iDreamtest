@@ -185,8 +185,15 @@ struct SessionView: View {
                     }
                     .frame(width: layout.screen.width, height: layout.screen.height)
                     .clipShape(RoundedRectangle(cornerRadius: docked && !zoomed ? 8 : (layout.fillsPhone || layout.preserveCorners ? 0 : 15), style: .continuous))
+                    .background {
+                        if docked && !zoomed {
+                            // Outside the guest pixels, with no change to the input rect.
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(Color.black).padding(-1).allowsHitTesting(false)
+                        }
+                    }
                     .overlay {
-                        if !layout.fillsPhone && !layout.preserveCorners {
+                        if !(docked && !zoomed) && !layout.fillsPhone && !layout.preserveCorners {
                             RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.5)
                         }
                     }

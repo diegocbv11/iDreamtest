@@ -117,6 +117,7 @@ void henge_vm_set_cursor_style(int scale, int sharp);
    finger a stable 1..15 per touch; x, y sensor units 0..8134, 0..5206. ts_ms is the touch
    sample's own clock in ms, so the guest computes finger speed from real sample timing. */
 void henge_vm_touch(int finger, int phase, int x, int y, uint32_t ts_ms);
+void henge_vm_touch_pair(int phase, int a, int ax, int ay, int b, int bx, int by, uint32_t ts_ms);
 void henge_vm_touch_frame(uint32_t ts_ms); /* commit one frame with every finger that moved */
 void henge_vm_touch_button(int down); /* the pad's full press (a click) */
 void henge_vm_absolute_pointer(int px, int py, int buttons); /* 0..32767 absolute touch pointer */

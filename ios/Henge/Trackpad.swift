@@ -108,6 +108,9 @@ struct Trackpad: UIViewRepresentable {
             let target = GlideTarget()
             target.surface = self
             let link = CADisplayLink(target: target, selector: #selector(GlideTarget.tick(_:)))
+            if EngineTuning.lock120Active(), ProcessInfo.processInfo.thermalState != .critical {
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            }
             link.add(to: .main, forMode: .common)
             glideLink = link
         }
@@ -157,7 +160,7 @@ struct Trackpad: UIViewRepresentable {
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             guard let pad else { return super.point(inside: point, with: event) }
-            return pad.contains(point, starting: true)
+            return pad.contains(point, starting: engine.activeFingerCount == 0)
         }
 
         // UIKit keeps delivering a captured touch outside its original view.
@@ -175,7 +178,7 @@ struct Trackpad: UIViewRepresentable {
                 guard touch.type != .indirectPointer else { return nil }
                 let current = touch.location(in: self)
                 let previous = touch.previousLocation(in: self)
-                if touch.phase == .began, let area, !area.contains(current, starting: true) { return nil }
+                if touch.phase == .began, let area, !area.contains(current, starting: engine.activeFingerCount == 0) { return nil }
                 return SillTouchSample(
                     token: ObjectIdentifier(touch).hashValue,
                     location: area?.mapped(current) ?? current,
@@ -216,9 +219,42 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            // Read the two positions from the same event even when UIKit
+            // sends separate changed sets. Never count an ending finger.
+            if engine.activeFingerCount == 2, let event, let live = event.touches(for: self) {
+                let pair = live.filter { $0.type != .indirectPointer && ($0.phase == .moved || $0.phase == .stationary) }
+                if pair.count == 2 {
+                    if let time = engine.intermediateTime(before: event.timestamp) {
+                        sendIntermediate(pair, event: event, near: time)
+                    }
+                    sendMovement(makeSamples(pair), at: event.timestamp)
+                    return
+                }
+            }
             let samples = makeSamples(touches)
+            if let first = samples.first { sendMovement(samples, at: event?.timestamp ?? first.timestamp) }
+        }
+
+        private func sendIntermediate(_ touches: Set<UITouch>, event: UIEvent, near time: TimeInterval) {
+            let area = pad
+            var history: [SillTouchSample] = []
+            for touch in touches {
+                guard let point = event.coalescedTouches(for: touch)?.last(where: {
+                    $0.phase == .moved && abs($0.timestamp - time) <= 0.004
+                }) else { return }
+                let p = point.location(in: self)
+                let location = area?.mapped(p) ?? p
+                // Coalesced UITouch objects have different identities. Only
+                // the original touch identifies the contact across callbacks.
+                history.append(SillTouchSample(token: ObjectIdentifier(touch).hashValue, location: location,
+                                               previousLocation: location, timestamp: point.timestamp))
+            }
+            guard history.count == 2, abs(history[0].timestamp - history[1].timestamp) < 0.001 else { return }
+            sendMovement(history, at: max(history[0].timestamp, history[1].timestamp))
+        }
+
+        private func sendMovement(_ samples: [SillTouchSample], at ts: TimeInterval) {
             guard !samples.isEmpty else { return }
-            let ts = event?.timestamp ?? samples[0].timestamp
             let result = engine.touchesMoved(
                 samples,
                 viewSize: notebookReference ?? bounds.size,
@@ -271,6 +307,12 @@ struct Trackpad: UIViewRepresentable {
             var idx = 0
             while idx < actions.count {
                 let action = actions[idx]
+
+                if let p = SillTouchAction.matchedPair(in: actions, at: idx) {
+                    henge_vm_touch_pair(p.phase, p.a, p.ax, p.ay, p.b, p.bx, p.by, p.ms)
+                    idx += p.count
+                    continue
+                }
 
                 if case let .mouseButton(button, true) = action,
                    idx + 1 < actions.count,

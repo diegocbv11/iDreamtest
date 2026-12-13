@@ -118,6 +118,51 @@ static int sample_x(const uint8_t *f) {
     return (x & 0x1000 ? x - 0x2000 : x) + HV_TP_SENSOR_X / 2;
 }
 
+static int sample_y(const uint8_t *f) {
+    int y = (f[1] >> 5) | (f[2] << 3) | ((f[3] & 3) << 11);
+    return HV_TP_SENSOR_Y / 2 - (y & 0x1000 ? y - 0x2000 : y);
+}
+
+static void paired_scroll(void) {
+    HvXhci x = {.m = &machine};
+    pthread_mutex_init(&x.mu, NULL);
+    const uint8_t *out = (const uint8_t *)guest + 0x2000;
+    for (unsigned i = 0; i < 1000; i++) {
+        int a = i % 2 ? 1 : 9, b = a + 1;
+        uint32_t t = 500 + i * 64;
+        machine.stats.kick_src[3] = 0;
+        hv_xhci_touch_pair(&x, 0, a, 300, 2400, b, 900, 2450, t);
+        for (int j = 1; j <= 4; j++) {
+            int dy = (j <= 2 ? j : 4 - j) * (i % 2 ? 45 : -45);
+            hv_xhci_touch_pair(&x, 1, a, 300, 2400 + dy, b, 900, 2450 + dy, t + 8*j);
+        }
+        hv_xhci_touch_pair(&x, 2, a, 0, 0, b, 0, 0, t + 40);
+        hv_xhci_touch_pair(&x, 2, a, 0, 0, b, 0, 0, t + 41);
+        hv_xhci_touch_pair(&x, 1, a, 1, 1, b, 1, 1, t + 42);
+        assert(x.tp_rtail - x.tp_rhead == 7 && machine.stats.kick_src[3] == 6);
+        drain(&x, 1, 7, 64);
+        assert(x.tp_rhead == x.tp_rtail && x.tp_delivered == (i+1)*7);
+        for (int j = 0; j < 6; j++) {
+            const uint8_t *r = out + 64*j;
+            int dy = (j <= 2 ? j : j < 4 ? 4 - j : 0) * (i % 2 ? 45 : -45);
+            assert(sample_ms(r) == t + 8*j);
+            assert((r[20] & 15) == a && (r[29] & 15) == b);
+            assert(r[15] >> 5 == (j == 5 ? 7 : 4) && r[24] >> 5 == r[15] >> 5);
+            assert(sample_y(r+12) == 2400 + dy && sample_y(r+21) == 2450 + dy);
+        }
+        assert(out[6*64 + 7] == 2 && sample_ms(out+6*64) == t + 41);
+    }
+    hv_xhci_touch_pair(&x, 0, 1, 300, 400, 2, 900, 400, 71000);
+    hv_xhci_touch_pair(&x, 0, 1, 300, 500, 2, 900, 500, 71008);
+    hv_xhci_touch_pair(&x, 2, 1, 0, 0, 2, 0, 0, 71020);
+    drain(&x, 1, 5, 64);
+    assert(out[64+15] >> 5 == 7 && out[64+24] >> 5 == 7);
+    assert(sample_y(out+128+12) == 500 && out[4*64+7] == 2);
+    assert(x.tp_rhead == x.tp_rtail);
+    pthread_mutex_destroy(&x.mu);
+    puts("Paired scroll: 1000 up/down reversals, synchronized USB contacts and releases");
+}
+
 static void login_reconfigure(void) {
     HvXhci x = {.m = &machine};
     pthread_mutex_init(&x.mu, NULL);
@@ -350,6 +395,7 @@ int main(void) {
     machine.stats_interval = 1;
     mouse_reports();
     touch_reports();
+    paired_scroll();
     first_key();
     login_reconfigure();
     stalled_input();

@@ -841,6 +841,10 @@ void hv_vm_touch(int id, int phase, int x, int y, uint32_t ts_ms) {
     hv_xhci_touch(board.usb, id, phase, x, y, ts_ms);
 }
 
+void hv_vm_touch_pair(int phase, int a, int ax, int ay, int b, int bx, int by, uint32_t ts_ms) {
+    hv_xhci_touch_pair(board.usb, phase, a, ax, ay, b, bx, by, ts_ms);
+}
+
 void hv_vm_touch_frame(uint32_t ts_ms) { hv_xhci_touch_frame(board.usb, ts_ms); }
 
 void hv_vm_touch_button(int down) { hv_xhci_touch_button(board.usb, down); }

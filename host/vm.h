@@ -109,6 +109,7 @@ void hv_vm_set_cursor_style(int scale, int sharp);
    stable 1..15 per touch; x, y in sensor units (HV_TP_SENSOR_* in devices/xhci.h).
    ts_ms is the touch sample's own clock in ms (see hv_xhci_touch). */
 void hv_vm_touch(int id, int phase, int x, int y, uint32_t ts_ms);
+void hv_vm_touch_pair(int phase, int a, int ax, int ay, int b, int bx, int by, uint32_t ts_ms);
 void hv_vm_touch_frame(uint32_t ts_ms); /* commit one frame with every finger that moved */
 void hv_vm_touch_button(int down); /* the pad's full press (a click) */
 void hv_vm_absolute_pointer(int px, int py, int buttons); /* 0..32767 absolute pointer, bitmask 0..2 */

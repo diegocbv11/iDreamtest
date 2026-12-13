@@ -124,11 +124,21 @@ struct SillControlsTests {
             }
             return 0
         }
+        expect(SillTouchEngine.defaultScrollFactor == 0.5 && SillTouchEngine.defaultGlide == 0.5,
+               "Both new controls start at 50 percent")
+        for os in ["macOS Sonoma 14.6.1", "macOS 27.2"] {
+            var previous = 0.0
+            for step in 1...100 {
+                let gain = SillTouchEngine.guestScroll(Double(step) / 100, osName: os)
+                expect(gain > previous && gain <= 1.651, "Every speed step increases on \(os)")
+                previous = gain
+            }
+        }
         for mode in [TrackpadTouchMode.directPointer, .trackpad] {
             let count = mode == .directPointer ? 1 : 2
-            let tuned = SillTouchEngine.guestScroll(0.6, osName: "macOS 27.2")
+            let tuned = SillTouchEngine.guestScroll(0.5, osName: "macOS 27.2")
             expect(scrollTravel(mode, count, tuned) < scrollTravel(mode, count, 0.6), "27.2 slows touch scrolling")
-            expect(SillTouchEngine.guestScroll(0.6, osName: "macOS Sonoma 14.6.1") == 0.6, "Sonoma unchanged")
+            expect(SillTouchEngine.guestScroll(0.5, osName: "macOS Sonoma 14.6.1") == 0.6, "Sonoma baseline at midpoint")
             let slow = scrollTravel(mode, count, 0.2)
             let normal = scrollTravel(mode, count, 0.6)
             let original = scrollTravel(mode, count, 1)
@@ -189,7 +199,7 @@ struct SillControlsTests {
             expect(travel > 0 && travel <= 200, "Even a 340pt flick in 20ms stays within the sensor speed bound")
             let expected = SillTouchEngine.sensorPoint(location: CGPoint(x: 440, y: 342), in: viewSize)
             let gentle = scrollTravel(mode, 2, 1, endY: 342)
-            expect(abs(gentle - (SillTouchEngine.sensorH / 2 - expected.y)) <= 1, "100% keeps normal travel 1:1")
+            expect(abs(gentle - (SillTouchEngine.sensorH / 2 - expected.y)) <= 1, "Unit gain keeps normal travel 1:1")
         }
 
         // Two-finger swipes use the trackpad's sample clock in both modes.
@@ -208,6 +218,59 @@ struct SillControlsTests {
         }
         func two(_ y: CGFloat) -> [SillTouchSample] { [sample(0, y), sample(1, y)] }
         let middle = SillTouchEngine.sensorH / 2
+        let boost = SillTouchEngine.guestScroll(1, osName: "macOS Sonoma")
+        for mode in [TrackpadTouchMode.trackpad, .directPointer] {
+            for n in (mode == .trackpad ? [2] : [1, 2]) {
+                let normal = scrollTravel(mode, n, 0.6, endY: 330)
+                let fast = scrollTravel(mode, n, boost, endY: 330)
+                expect(fast > scrollTravel(mode, n, 1, endY: 330) && fast > normal, "Boost reaches HID in every scroll mode")
+                expect(scrollTravel(mode, n, boost, endY: 690) <= 201, "Boost still caps an extreme downward burst")
+            }
+            for direction: CGFloat in [-1, 1] {
+                let input = SillTouchEngine(mode: mode)
+                _ = input.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
+                expect(input.intermediateTime(before: 1.008) == nil && input.intermediateTime(before: 1.06) == nil,
+                       "Don't request extra samples at 120 Hz or replay a stall")
+                expect(input.intermediateTime(before: 1.02) == 1.01, "Recover a missing midpoint only in a short gap")
+                let first = movePair(input, two(350 + 3 * direction), at: 1.009)
+                let points = ys(first)
+                expect(points.count == 2 && CGFloat(points[0] - middle) * direction > 0, "Early parallel movement scrolls in either direction")
+                let offset = mode == .directPointer ? 1 : 0
+                let down = SillTouchAction.matchedPair(in: first, at: offset)
+                let motion = SillTouchAction.matchedPair(in: first, at: offset + 2)
+                expect(down?.count == 2 && down?.phase == 0 && motion?.count == 3 && motion?.phase == 1,
+                       "USB batch keeps paired starts and moves together")
+                let end = input.touchesEnded([0,1], tapsClick: true, tsMs: 1020, now: 1.02)
+                expect(SillTouchAction.matchedPair(in: end.actions, at: 0)?.phase == 2 && !hasClick(end.actions),
+                       "USB batch lifts the complete pair without a click")
+
+                _ = input.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 2)
+                let uneven = [sample(0, 350 + 14 * direction), sample(1, 350 - 4 * direction)]
+                let joined = ys(movePair(input, uneven, at: 2.02))
+                expect(joined.count == 2 && joined[0] == joined[1] && CGFloat(joined[1] - middle) * direction > 0,
+                       "A settling second finger cannot convert the scroll into a pinch")
+                _ = input.cancelAll(tsMs: 2030)
+
+                let start: CGFloat = direction > 0 ? 50 : 650
+                _ = input.touchesBegan(two(start), viewSize: viewSize, tapsClick: true, now: 3)
+                var previous: Int32?
+                var progress = true
+                for i in 1...70 {
+                    let frame = movePair(input, two(start + CGFloat(i * 8) * direction), at: 3 + Double(i) / 30, factor: boost)
+                    let positions = ys(frame)
+                    if let y = positions.first {
+                        if let previous { progress = progress && CGFloat(y - previous) * direction > 0 }
+                        previous = y
+                    } else { progress = false }
+                }
+                expect(progress, "Long swipes at max speed keep moving near the sensor edge")
+                let back = ys(movePair(input, two(start + 550 * direction), at: 5.36, factor: boost))
+                expect(back.count == 2 && CGFloat(back[0] - (previous ?? 0)) * direction < 0, "Reverse immediately after a long swipe")
+            }
+        }
+        let skewed: [SillTouchAction] = [.hidTouch(id: 1, phase: 1, x: 1, y: 1, tsMs: 10),
+                                        .hidTouch(id: 2, phase: 1, x: 2, y: 1, tsMs: 11), .hidTouchFrame(tsMs: 11)]
+        expect(SillTouchAction.matchedPair(in: skewed, at: 0) == nil, "Never combine mismatched sample times")
         for mode in [TrackpadTouchMode.trackpad, .directPointer] {
             let input = SillTouchEngine(mode: mode)
             _ = input.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
@@ -347,6 +410,16 @@ struct SillControlsTests {
         for mode in [TrackpadTouchMode.trackpad, .directPointer] {
             for count in (mode == .trackpad ? [2] : [1, 2]) {
                 let native = stroke(mode, count, 1, strength: 0)
+                var priorTravel: Int32 = 0
+                for step in [0.1, 0.25, 0.5, 0.75, 1.0] {
+                    let (coast, end) = stroke(mode, count, 1, strength: step)
+                    var last = end
+                    for i in 1...65 {
+                        if let y = ys(coast.advanceGlide(at: 1.14 + Double(i)/120)).first { last = y }
+                    }
+                    expect(last - end > priorTravel && !coast.isGliding, "Each inertia range adds visible travel and stops")
+                    priorTravel = last - end
+                }
                 expect(!native.0.isGliding && native.0.advanceGlide(at: 1.16).isEmpty, "Native release remains available")
                 for hz in [30, 60, 120] {
                     var distances: [Int32] = []

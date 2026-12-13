@@ -45,7 +45,7 @@ int hv_pvg_trace_on(void) {
     uint64_t now = mach_absolute_time();
     uint64_t deadline = atomic_load_explicit(&next, memory_order_relaxed);
     if (now >= deadline && atomic_compare_exchange_strong_explicit(
-            &next, &deadline, now + 2400000, memory_order_relaxed, memory_order_relaxed)) {
+            &next, &deadline, now + 24000000, memory_order_relaxed, memory_order_relaxed)) {
         // EngineTuning reapplies the environment on restart. Do not retain
         // getenv storage across sessions or race other trace readers.
         const char *tf = getenv("HV_PVG_TRACE_FILE");

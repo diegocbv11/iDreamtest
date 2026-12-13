@@ -29,6 +29,20 @@ enum SillTouchAction: Equatable {
     case hapticMedium
     case toggleHud
     case releaseStickyKeys
+
+    // Only batch complete samples. A single moving finger (e.g. a pinch)
+    // still goes through the normal single-contact path and frame commit.
+    static func matchedPair(in actions: [Self], at i: Int) ->
+        (phase: Int32, a: Int32, ax: Int32, ay: Int32, b: Int32, bx: Int32, by: Int32, ms: UInt32, count: Int)? {
+        guard i + 1 < actions.count,
+              case let .hidTouch(a, phase, ax, ay, ms) = actions[i],
+              case let .hidTouch(b, other, bx, by, time) = actions[i + 1],
+              a != b, phase == other, ms == time else { return nil }
+        if phase != 0 {
+            guard i + 2 < actions.count, actions[i + 2] == .hidTouchFrame(tsMs: ms) else { return nil }
+        }
+        return (phase, a, ax, ay, b, bx, by, ms, phase == 0 ? 2 : 3)
+    }
 }
 
 struct SillTouchSample {
@@ -93,14 +107,18 @@ final class SillTouchEngine {
     private(set) var directDragging = false
     private var directMovedPastSlop = false
     private(set) var directScrolling = false
-    static let scrollFactorKey = "duo.touchScrollFactor"
-    static let defaultScrollFactor = 0.60
+    // The new scale has a faster upper half. Don't reinterpret an old
+    // maximum setting as turbo speed when the app is upgraded.
+    static let scrollFactorKey = "duo.touchScrollFactorV2"
+    static let defaultScrollFactor = 0.50
     static func guestScroll(_ value: Double, osName: String?) -> Double {
-        guard let name = osName, name == "macOS 27.2" || name.hasPrefix("macOS 27.2.") else { return value }
-        return max(0.2, 0.2 + (value - 0.2) * 0.625)
+        let slider = min(1, max(0.01, value))
+        let gain = slider <= 0.5 ? 0.10 + slider : 0.60 + (slider - 0.5) * 2.1
+        guard let name = osName, name == "macOS 27.2" || name.hasPrefix("macOS 27.2.") else { return gain }
+        return 0.075 + gain * 0.625
     }
-    static let glideKey = "duo.scrollGlide"
-    static let defaultGlide = 0.55
+    static let glideKey = "duo.scrollGlideV2"
+    static let defaultGlide = 0.50
 
     // Measure the movement the guest actually sees, in sensor units. Never
     // estimate release velocity from a finger's final, often noisy, lift.
@@ -168,10 +186,11 @@ final class SillTouchEngine {
         let direction: Double = vertical.speed > 0 ? 1 : -1
         let room = contacts.map { direction > 0 ? Self.sensorH - $0.y : $0.y }.min() ?? 0
         let strength = min(1, amount)
-        let duration = 0.12 + 0.30 * strength
+        let duration = 0.075 + 0.42 * strength
         // Ease to rest before USB up. Keep short strokes short even when a
         // burst of samples arrives together. Never cross the sensor boundary.
-        let travel = min(Double(room), 460 * strength, abs(vertical.distance) * 1.15,
+        let travel = min(Double(room), 460 * strength + 360 * max(0, strength - 0.55),
+                         abs(vertical.distance) * (0.25 + 1.55 * strength),
                          abs(vertical.speed) * duration / 3)
         let coast = vertical.count >= 2 && abs(vertical.distance) >= 35 && travel >= 4
         // A single fast packet only gets a brief stationary finish.
@@ -216,12 +235,13 @@ final class SillTouchEngine {
 
     // Single-finger direct scrolling. Keep fractional motion across samples,
     // with no timer, delayed events or residual motion after a direction change.
-    private func scrollDelta(_ dx: CGFloat, _ dy: CGFloat, factor: Double, time: TimeInterval) -> CGPoint {
-        let dt = min(0.05, max(0.004, time - (lastScrollTime ?? gestureStart)))
+    private func scrollDelta(_ dx: CGFloat, _ dy: CGFloat, factor: Double, scale: CGFloat, time: TimeInterval) -> CGPoint {
+        let elapsed = time - (lastScrollTime ?? gestureStart)
+        let dt = min(0.05, max(0.004, elapsed))
         lastScrollTime = time
-        if factor >= 1 { return CGPoint(x: dx, y: dy) }
-        let alpha = CGFloat(1 - exp(-dt / 0.010))
-        let gain = CGFloat(max(0.2, factor))
+        let alpha = CGFloat(1 - exp(-dt / 0.007))
+        let gain = Self.scrollGain(distance: hypot(dx, dy), scale: scale,
+                                   dt: CGFloat(min(elapsed, 1.0 / 30)), factor: factor)
         func filtered(_ delta: CGFloat, _ prior: CGFloat) -> (CGFloat, CGFloat) {
             let input = delta * gain + (delta * prior < 0 ? 0 : prior)
             let output = input * alpha
@@ -231,6 +251,28 @@ final class SillTouchEngine {
         let y = filtered(dy, scrollRemainder.y)
         scrollRemainder = CGPoint(x: x.1, y: y.1)
         return CGPoint(x: x.0, y: y.0)
+    }
+
+    // Keep fine motion proportional. Apply the boost before the soft cap
+    // so increasing the slider never bypasses the guest velocity bound.
+    private static func scrollGain(distance: CGFloat, scale: CGFloat, dt: CGFloat, factor: Double) -> CGFloat {
+        guard distance > 0, dt > 0 else { return 0 }
+        let gain = CGFloat(min(1.65, max(0.1, factor)))
+        let speed = distance * scale * max(1, gain) / dt
+        guard speed > 4200 else { return gain }
+        let excess = speed - 4200
+        return gain * (4200 + excess / (1 + excess / 5800)) / speed
+    }
+
+    // Use the last part of the virtual sensor progressively. In particular
+    // a boosted swipe mustn't pin one contact to an edge and become a pinch.
+    private static func verticalStep(_ step: CGFloat, room: CGFloat) -> CGFloat {
+        let margin = CGFloat(sensorH) * 0.15
+        let free = max(0, room - margin)
+        let extra = abs(step) - free
+        guard extra > 0 else { return step }
+        let distance = free + extra * max(0, room - free) / (margin + extra)
+        return step < 0 ? -distance : distance
     }
 
     // Anchor a pair when the second finger lands. UIKit can report just one
@@ -260,23 +302,23 @@ final class SillTouchEngine {
         // preserves normal travel and still distinguishes faster flicks.
         // Never carry excess distance into the next sample or into a lift.
         mutating func move(_ a: CGPoint, _ b: CGPoint, at timestamp: TimeInterval,
-                           scale: CGFloat, factor: Double, allowPinch: Bool) -> CGPoint? {
+                           scale: CGFloat, factor: Double, allowPinch: Bool, height: CGFloat) -> CGPoint? {
             let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
             let dx = mid.x - center.x, dy = mid.y - center.y
             let distance = hypot(dx, dy)
             if !engaged {
-                let separation = hypot((a.x - b.x) - (first.x - second.x),
-                                       (a.y - b.y) - (first.y - second.y)) / 2
-                // Lock parallel swipes to a fixed span. Opposing motion still
-                // goes to the Mac as raw contacts for pinch and rotation.
-                // One finger often settles a fraction later. Don't commit
-                // a vertical stroke to raw pinch on a single jittery sample.
-                let aTravel = hypot(a.x - first.x, a.y - first.y)
-                let bTravel = hypot(b.x - second.x, b.y - second.y)
-                let divergent = allowPinch && separation > distance * 1.15
-                    && min(aTravel, bTravel) >= 3
-                guard (divergent ? separation : distance) >= 4 else { return nil }
-                pinch = divergent
+                let ax = a.x - first.x, ay = a.y - first.y
+                let bx = b.x - second.x, by = b.y - second.y
+                // A vertical stroke often starts with a little finger spread.
+                // Look for shared progress first. A pinch needs two genuinely
+                // opposing vectors, not just a change in separation.
+                let parallel = ay * by > 0 && min(abs(ay), abs(by)) >= 2.5 && abs(dy) > abs(dx)
+                let aLength = hypot(ax, ay), bLength = hypot(bx, by)
+                let opposing = allowPinch && !parallel
+                    && min(aLength, bLength) >= max(4, 0.4 * max(aLength, bLength))
+                    && ax * bx + ay * by < -0.5 * aLength * bLength
+                guard opposing || distance >= (parallel ? 3 : 4) else { return nil }
+                pinch = opposing
                 engaged = true
             }
             // Keep the last published center across split or duplicate samples.
@@ -292,10 +334,7 @@ final class SillTouchEngine {
             }
 
             let dt = CGFloat(min(elapsed, 1.0 / 30))
-            let speed = distance * scale / dt
-            let excess = max(0, speed - 4200)
-            let limited = min(speed, 4200) + excess / (1 + excess / 5800)
-            let gain = CGFloat(min(1, max(0.2, factor))) * limited / speed
+            let gain = SillTouchEngine.scrollGain(distance: distance, scale: scale, dt: dt, factor: factor)
             let weight = CGFloat(exp(-elapsed / 0.007))
             func smooth(_ value: CGFloat, previous: CGFloat) -> CGFloat {
                 // Start and reverse immediately. Don't let a fast sample drag
@@ -306,7 +345,13 @@ final class SillTouchEngine {
             }
             velocity = CGPoint(x: smooth(dx * gain / dt, previous: velocity.x),
                                y: smooth(dy * gain / dt, previous: velocity.y))
-            let delta = CGPoint(x: velocity.x * dt, y: velocity.y * dt)
+            var delta = CGPoint(x: velocity.x * dt, y: velocity.y * dt)
+            if allowPinch && delta.y != 0 {
+                let edge = (delta.y > 0 ? max(first.y, second.y) : min(first.y, second.y)) + translation.y
+                let offset = (edge - height / 2) * scale
+                let room = CGFloat(SillTouchEngine.sensorH) / 2 - (delta.y > 0 ? offset : -offset)
+                delta.y = SillTouchEngine.verticalStep(delta.y * scale, room: room) / scale
+            }
             translation.x += delta.x
             translation.y += delta.y
             return delta
@@ -353,6 +398,15 @@ final class SillTouchEngine {
     }
 
     var activeFingerCount: Int { fingers.count }
+
+    // Fill an actual gap in UIKit delivery with at most one synchronized
+    // intermediate sample. Never replay a queue after a main-thread stall.
+    func intermediateTime(before timestamp: TimeInterval) -> TimeInterval? {
+        guard let pair else { return nil }
+        let gap = timestamp - pair.time
+        guard gap >= 0.015, gap <= 0.040 else { return nil }
+        return pair.time + gap / 2
+    }
 
     /// Uniformly maps view points onto the Magic Trackpad 2 sensor centered in bounds.
     static func sensorPoint(location p: CGPoint, in size: CGSize) -> (x: Int32, y: Int32) {
@@ -426,7 +480,13 @@ final class SillTouchEngine {
         if mode == .trackpad && !enteringFour && !enteringThreeTrackpad && !fourFingerSuppressed && !threeFingerTracking && !tapsClick {
             trackpadHidEngaged = true
         }
-        let emitHidDown = (mode == .trackpad && trackpadHidEngaged && !enteringFour && !enteringThreeTrackpad && !fourFingerSuppressed && !threeFingerTracking)
+        // A pointer stroke followed by a second contact becomes a fresh
+        // two-finger gesture. Don't carry the single-contact velocity into it.
+        if projectedCount == 2 && fingers.count == 1 && !uniqueNew.isEmpty && trackpadHidEngaged {
+            liftActiveHidContacts(tsMs: Self.ms(now), actions: &actions)
+            trackpadHidEngaged = !tapsClick
+        }
+        let emitHidDown = (mode == .trackpad && projectedCount == 1 && trackpadHidEngaged && !fourFingerSuppressed && !threeFingerTracking)
 
         for sample in uniqueNew {
             guard let id = freeIds.min() else { break }
@@ -616,7 +676,7 @@ final class SillTouchEngine {
             let speed = mode == .directPointer ? Self.wheelSpeed(scrollSpeed) : 1
             let delta = pair?.move(fingers[0].lastPoint, fingers[1].lastPoint, at: frameTimestamp,
                                    scale: Self.sensorScale(viewSize) * speed,
-                                   factor: scrollFactor, allowPinch: mode == .trackpad)
+                                   factor: scrollFactor, allowPinch: mode == .trackpad, height: viewSize.height)
             if pair?.engaged == true { pairMoved = true }
             guard let delta, let pair else { return ([], true, false) }
             if mode == .trackpad {
@@ -725,14 +785,8 @@ final class SillTouchEngine {
             } else if directMovedPastSlop, matchedCount > 0 {
                 let elapsed = frameTimestamp - (lastScrollTime ?? gestureStart)
                 guard elapsed > 0 else { return (actions, cancelHold, false) }
-                // Clamp only extreme bursts, before the filter so it cannot
-                // replay the excess on the following frame.
                 let scale = Self.sensorScale(viewSize) * Self.wheelSpeed(scrollSpeed)
-                let limit = 10000 * CGFloat(min(elapsed, 1.0 / 30)) / scale
-                let length = hypot(moveDxSum, moveDySum)
-                let gain = length > limit ? limit / length : 1
-                let delta = scrollDelta(moveDxSum * gain, moveDySum * gain,
-                                        factor: scrollFactor, time: frameTimestamp)
+                let delta = scrollDelta(moveDxSum, moveDySum, factor: scrollFactor, scale: scale, time: frameTimestamp)
                 appendSyntheticScrollMove(
                     dx: delta.x,
                     dy: delta.y,
@@ -1093,14 +1147,9 @@ final class SillTouchEngine {
             directScrolling = true
             // Start the pair near the physical contact so a long slow swipe
             // still has room beyond the middle of the virtual sensor.
-            if let pair {
-                let point = Self.sensorPoint(location: pair.origin, in: viewSize)
-                wheelX = 0.5 + way * (CGFloat(point.x) / CGFloat(Self.sensorW) - 0.5) * 0.89
-                wheelY = 0.5 + way * (CGFloat(point.y) / CGFloat(Self.sensorH) - 0.5) * 0.98
-            } else {
-                wheelX = 0.5
-                wheelY = 0.5
-            }
+            let point = Self.sensorPoint(location: pair?.origin ?? startPoint, in: viewSize)
+            wheelX = 0.5 + way * (CGFloat(point.x) / CGFloat(Self.sensorW) - 0.5) * 0.89
+            wheelY = 0.5 + way * (CGFloat(point.y) / CGFloat(Self.sensorH) - 0.5) * 0.98
             let lx = Int32(((wheelX - 0.045) * CGFloat(Self.sensorW)).rounded())
             let rx = Int32(((wheelX + 0.045) * CGFloat(Self.sensorW)).rounded())
             let cy = Int32((wheelY * CGFloat(Self.sensorH)).rounded())
@@ -1110,7 +1159,9 @@ final class SillTouchEngine {
         }
         let oldX = wheelX, oldY = wheelY
         wheelX = min(max(wheelX + (sdx * scale) / CGFloat(Self.sensorW), 0.055), 0.945)
-        wheelY = min(max(wheelY + (sdy * scale) / CGFloat(Self.sensorH), 0.01), 0.99)
+        let height = CGFloat(Self.sensorH)
+        let room = (sdy > 0 ? 0.99 - wheelY : wheelY - 0.01) * height
+        wheelY += Self.verticalStep(sdy * scale, room: room) / height
         vertical.record(dx: (wheelX - oldX) * CGFloat(Self.sensorW), dy: (wheelY - oldY) * CGFloat(Self.sensorH),
                         at: frameTimestamp, since: pair?.startTime ?? gestureStart)
         let lx = Int32(((wheelX - 0.045) * CGFloat(Self.sensorW)).rounded())

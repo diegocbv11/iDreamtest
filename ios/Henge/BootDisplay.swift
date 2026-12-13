@@ -90,10 +90,12 @@ private struct GPUScreen: UIViewRepresentable {
     // ProMotion scheduling without redrawing an unchanged guest texture.
     @MainActor
     private final class DisplaySample: NSObject {
+        private let profiling = ProcessInfo.processInfo.environment["HV_STATS"] == "1"
         private var start: CFTimeInterval?
         private var count = 0
 
         @objc func tick(_ link: CADisplayLink) {
+            guard profiling else { return }
             guard let start else { self.start = link.timestamp; return }
             count += 1
             let elapsed = link.timestamp - start

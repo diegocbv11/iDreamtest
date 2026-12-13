@@ -9,14 +9,14 @@ struct TouchScrollControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             LabeledContent("Velocidade da rolagem", value: speed.formatted(.percent.precision(.fractionLength(0))))
-            Slider(value: $speed, in: 0.20...1.00, step: 0.05)
+            Slider(value: $speed, in: 0.01...1, step: 0.01)
                 .accessibilityLabel("Velocidade da rolagem")
             LabeledContent("Inércia ao soltar", value: glide.formatted(.percent.precision(.fractionLength(0))))
-            Slider(value: $glide, in: 0...1, step: 0.05)
+            Slider(value: $glide, in: 0...1, step: 0.01)
                 .accessibilityLabel("Inércia ao soltar")
                 .disabled(reduceMotion)
             Text(reduceMotion ? "Reduzir Movimento está ativo. A inércia extra está desativada." :
-                 "A velocidade ajusta o toque direto e o trackpad. A inércia prolonga a rolagem vertical ao soltar. Em 0%, só o macOS controla a desaceleração.")
+                 "Use um ou dois dedos no toque direto e dois dedos no trackpad. Acima de 50%, a rolagem fica mais rápida. Com a inércia em 0%, só o macOS controla a desaceleração.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
