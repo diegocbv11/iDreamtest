@@ -29,9 +29,9 @@ enum SessionHUDPolicy {
         let fit = openScreen(full: half, aspect: aspect)
         // Reclaim the former six-point black inset on each side. Fit the
         // entire desktop inside the silver rim without scaling either axis independently.
-        let margin = 2 * (tableRim + 2)
-        let h = min(fit.height + 12, (fit.width + 12) / aspect,
-                    (half.width - margin) / aspect, half.height - margin)
+        let inset = 2 * (tableRim + 6 + 2)
+        let original = min(fit.height, (half.width - inset) / aspect, half.height - inset)
+        let h = max(1, original + min(12, 12 / aspect))
         return CGRect(x: (half.width - h * aspect) / 2, y: (half.height - h) / 2,
                       width: h * aspect, height: h)
     }
