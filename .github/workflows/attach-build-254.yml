@@ -1,0 +1,29 @@
+name: Attach the preserved Build 254 IPA
+on:
+  push:
+    branches: [archive-254]
+    paths: [.github/workflows/attach-build-254.yml]
+permissions:
+  contents: write
+jobs:
+  attach:
+    if: github.repository == 'diegocbv11/iDreamtest' && github.ref == 'refs/heads/archive-254'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the original build and attach it only to its matching draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: diegocbv11/iDreamtest
+        run: |
+          set -euo pipefail
+          tag=v0.0.3-build254
+          rev=fff24cc57db254952c29fd045da55dd16e2f29cb
+          ipa=iDream-v0.0.3-build254.ipa
+          test "$(gh api "repos/$GH_REPO/git/tags/b7f56fe3c5cde0401b1fb05d8ed469093f36098d" --jq .object.sha)" = "$rev"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = b7f56fe3c5cde0401b1fb05d8ed469093f36098d
+          gh api "repos/$GH_REPO/releases/480812331" | jq -e --arg tag "$tag" --arg rev "$rev" '.draft and .tag_name == $tag and .target_commitish == $rev and (.assets | length == 0)'
+          curl -fsSL --retry 2 "https://raw.githubusercontent.com/$GH_REPO/1284ae0094db55b7dbe9edc6271ff4521a55c211/iDream.ipa" -o "$ipa"
+          echo "626ee83c0a06ba3df91b7705115e80e54718b03a4207fb92eebe86c5de7e43fd  $ipa" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release upload "$tag" "$ipa" SHA256SUMS.txt
