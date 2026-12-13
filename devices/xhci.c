@@ -127,16 +127,16 @@ static const uint8_t tp_config_desc[34] = {
 static const char *const tp_strings[] = {NULL, "Apple Inc.", "Magic Trackpad 2", "HengeVM"};
 
 
-/* Port 4: USB Video Class (UVC 1.1) Front Camera (640x480 MJPEG, Bulk IN EP1) */
+/* Port 4: USB Video Class (UVC 1.1) Front Camera (1080p/720p/480p MJPEG, Bulk IN EP1) */
 static const uint8_t cam_device_desc[18] = {
     18, 1, 0x00, 0x02, 0xef, 0x02, 0x01, 64, /* USB 2.0, Misc/IAD, EP0 64 bytes */
     0xac, 0x05, 0x14, 0x85,                   /* Apple FaceTime HD Camera IDs */
     0x00, 0x01, 1, 2, 3, 1,
 };
 
-static const uint8_t cam_config_desc[143] = {
-    /* Configuration Descriptor (9) */
-    9, 2, 143, 0, 2, 1, 0, 0x80, 250,
+static const uint8_t cam_config_desc[203] = {
+    /* Configuration Descriptor (9) - wTotalLength = 203 */
+    9, 2, 203, 0, 2, 1, 0, 0x80, 250,
     /* Interface Association Descriptor (8): VideoControl (0) + VideoStreaming (1) */
     8, 11, 0, 2, 14, 3, 0, 2,
     /* Standard VideoControl Interface 0, Alt 0 (9) */
@@ -145,26 +145,38 @@ static const uint8_t cam_config_desc[143] = {
     13, 36, 1, 0x10, 0x01, 40, 0, 0x80, 0x8d, 0x5b, 0x00, 1, 1,
     /* Input Terminal Descriptor - Camera ID 1 (18) */
     18, 36, 2, 1, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0,
-    /* Output Terminal Descriptor - USB Streaming ID 2 (9) */
+    /* Output Terminal Descriptor - USB Streaming ID 2, source 1 (9) */
     9, 36, 3, 2, 0x01, 0x01, 0, 1, 0,
     /* Standard VideoStreaming Interface 1, Alt 0 (9) - 1 Bulk IN EP */
     9, 4, 1, 0, 1, 14, 2, 0, 2,
-    /* Class-Specific VS Input Header (14) - total VS CS = 61 */
-    14, 36, 1, 1, 61, 0, 0x81, 0, 2, 0, 0, 0, 1, 0,
-    /* VS MJPEG Format Descriptor (11) */
-    11, 36, 6, 1, 1, 1, 1, 0, 0, 0, 0,
-    /* VS MJPEG Frame Descriptor 640x480 @ 30fps (30) */
-    30, 36, 7, 1,
-    0x80, 0x02, 0xe0, 0x01,             /* 640 x 480 */
-    0x00, 0x00, 0x94, 0x00,             /* min bit rate */
-    0x00, 0x00, 0xca, 0x08,             /* max bit rate */
-    0x00, 0x60, 0x09, 0x00,             /* max frame buffer = 614400 */
-    0x15, 0x16, 0x05, 0x00,             /* default interval = 333333 (30 fps) */
-    1,
-    0x15, 0x16, 0x05, 0x00,             /* discrete interval 30 fps */
-    /* VS Color Matching Descriptor (6) */
+    /* Class-Specific VS Input Header (14) - total VS CS = 121 */
+    14, 36, 1, 1, 121, 0, 0x81, 0, 2, 0, 0, 0, 1, 0,
+    /* Class-Specific VS Format MJPEG (11) - Format 1, 3 frame descriptors */
+    11, 36, 6, 1, 3, 1, 1, 0, 0, 0, 0,
+    /* Class-Specific VS Frame MJPEG (30) - Frame 1: 1920x1080 @ 30fps */
+    30, 36, 7, 1, 0x00,
+    0x80, 0x07, 0x38, 0x04,                         /* 1920 x 1080 */
+    0x00, 0x00, 0xca, 0x08, 0x00, 0x00, 0xca, 0x08, /* min/max bit rate */
+    0x00, 0x48, 0x3f, 0x00,                         /* max frame buffer = 4147200 */
+    0x15, 0x16, 0x05, 0x00,                         /* default interval = 333333 (30fps) */
+    1, 0x15, 0x16, 0x05, 0x00,
+    /* Class-Specific VS Frame MJPEG (30) - Frame 2: 1280x720 @ 30fps */
+    30, 36, 7, 2, 0x00,
+    0x00, 0x05, 0xd0, 0x02,                         /* 1280 x 720 */
+    0x00, 0x00, 0xca, 0x08, 0x00, 0x00, 0xca, 0x08,
+    0x00, 0x20, 0x1c, 0x00,                         /* max frame buffer = 1843200 */
+    0x15, 0x16, 0x05, 0x00,
+    1, 0x15, 0x16, 0x05, 0x00,
+    /* Class-Specific VS Frame MJPEG (30) - Frame 3: 640x480 @ 30fps */
+    30, 36, 7, 3, 0x00,
+    0x80, 0x02, 0xe0, 0x01,                         /* 640 x 480 */
+    0x00, 0x00, 0xca, 0x08, 0x00, 0x00, 0xca, 0x08,
+    0x00, 0x60, 0x09, 0x00,                         /* max frame buffer = 614400 */
+    0x15, 0x16, 0x05, 0x00,
+    1, 0x15, 0x16, 0x05, 0x00,
+    /* Color Matching Descriptor (6) */
     6, 36, 13, 1, 1, 4,
-    /* Standard Bulk IN Endpoint Descriptor EP1 IN 0x81 (7) */
+    /* Standard Endpoint Descriptor (7) - Bulk IN EP1, 512 bytes */
     7, 5, 0x81, 2, 0x00, 0x02, 0,
 };
 
@@ -185,11 +197,11 @@ static void uvc_init_probe(uint8_t p[34]) {
     memset(p, 0, 34);
     p[0] = 0x01; p[1] = 0x00; /* bmHint = dwFrameInterval */
     p[2] = 1;                 /* bFormatIndex = 1 (MJPEG) */
-    p[3] = 1;                 /* bFrameIndex = 1 (640x480) */
+    p[3] = 1;                 /* bFrameIndex = 1 (1920x1080) */
     /* dwFrameInterval = 333333 (0x00051615) */
     p[4] = 0x15; p[5] = 0x16; p[6] = 0x05; p[7] = 0x00;
-    /* dwMaxVideoFrameSize = 614400 (0x00096000) */
-    p[18] = 0x00; p[19] = 0x60; p[20] = 0x09; p[21] = 0x00;
+    /* dwMaxVideoFrameSize = 4147200 (0x003f4800) */
+    p[18] = 0x00; p[19] = 0x48; p[20] = 0x3f; p[21] = 0x00;
     /* dwMaxPayloadTransferSize = 16384 (0x00004000) */
     p[22] = 0x00; p[23] = 0x40; p[24] = 0x00; p[25] = 0x00;
     /* dwClockFrequency = 6000000 */
@@ -521,7 +533,7 @@ static int control(HvXhci *x, int slot, const uint8_t setup[8], uint8_t *out, in
             tmp[0] = 0x03;
             src = tmp; len = 1;
         } else if (req == 0x85) { /* GET_LEN */
-            tmp[0] = 26; tmp[1] = 0;
+            tmp[0] = 34; tmp[1] = 0;
             src = tmp; len = 2;
         } else if (iface == 1 && (cs == 0x01 || cs == 0x02)) {
             if (!x->uvc_probe[2]) uvc_init_probe(x->uvc_probe);
@@ -583,6 +595,11 @@ static int control(HvXhci *x, int slot, const uint8_t setup[8], uint8_t *out, in
     } else if ((type & 0x60) == 0x20 || (type == 0x00 && (req == 1 || req == 3)) || (type == 0x01 && req == 11) ||
                (type == 0x02 && (req == 1 || req == 3)) ||
                ((type & 0x60) == 0x40 && x->slots[slot].dev == 1)) {
+        if (x->slots[slot].dev == 3 && x->uvc_streaming &&
+            ((type == 0x02 && req == 1 && setup[4] == 0x81) || (type == 0x01 && req == 11 && setup[4] == 1 && value == 0))) {
+            x->uvc_streaming = 0;
+            cam_notify_state(0);
+        }
         /* SET_IDLE, SET_PROTOCOL, SET_REPORT (the trackpad's multitouch switch and friends): accepted.
            Vendor requests to the trackpad too: stalling one may be what stops the guest's
            driver handshake cold, and we cannot tell what it wants yet. */
@@ -636,14 +653,23 @@ static void run_ep0(HvXhci *x, int slot) {
                     rd(x, buf, ubuf, copy_n);
                     if (!x->uvc_probe[2]) uvc_init_probe(x->uvc_probe);
                     memcpy(x->uvc_probe, ubuf, copy_n);
-                    /* Enforce fixed frame size & bulk payload size */
+                    /* Honor negotiated frame index (1=1080p, 2=720p, 3=480p) & bulk payload size */
+                    uint8_t fidx = x->uvc_probe[3];
+                    if (fidx < 1 || fidx > 3) fidx = 1;
                     x->uvc_probe[2] = 1;
-                    x->uvc_probe[3] = 1;
-                    x->uvc_probe[18] = 0x00; x->uvc_probe[19] = 0x60; x->uvc_probe[20] = 0x09; x->uvc_probe[21] = 0x00;
+                    x->uvc_probe[3] = fidx;
+                    uint32_t max_frame = (fidx == 1) ? 4147200u : (fidx == 2 ? 1843200u : 614400u);
+                    x->uvc_probe[18] = (uint8_t)(max_frame & 0xff);
+                    x->uvc_probe[19] = (uint8_t)((max_frame >> 8) & 0xff);
+                    x->uvc_probe[20] = (uint8_t)((max_frame >> 16) & 0xff);
+                    x->uvc_probe[21] = (uint8_t)((max_frame >> 24) & 0xff);
                     x->uvc_probe[22] = 0x00; x->uvc_probe[23] = 0x40; x->uvc_probe[24] = 0x00; x->uvc_probe[25] = 0x00;
-                    if ((setup[3] == 0x02) && !x->uvc_streaming) {
+                    if (setup[3] == 0x02) {
                         x->uvc_streaming = 1;
-                        cam_notify_state(1);
+                        x->cam_off = 0;
+                        x->cam_len = 0;
+                        x->cam_pkt_rem = 0;
+                        cam_notify_state((int)fidx);
                     }
                 }
                 if (x->slots[slot].dev == 1 && want >= 2) {
@@ -711,30 +737,61 @@ static void run_ep_in(HvXhci *x, int slot) {
             transfer_event(x, at, n < want ? CC_SHORT_PACKET : CC_SUCCESS, want - n, slot, dci);
         }
     } else if (s->dev == 3) {
+        uint32_t max_payload = (uint32_t)x->uvc_probe[22] | ((uint32_t)x->uvc_probe[23] << 8) |
+                               ((uint32_t)x->uvc_probe[24] << 16) | ((uint32_t)x->uvc_probe[25] << 24);
+        if (max_payload < 64 || max_payload > 65536) max_payload = 16384;
         while (x->cam_off < x->cam_len && ring_peek(x, r, trb, &at)) {
             int type = (trb[3] >> 10) & 0x3f;
+            int ch = (trb[3] >> 4) & 1;
+            int ioc = (trb[3] >> 5) & 1;
+            int isp = (trb[3] >> 2) & 1;
             ring_advance(r);
             if (type != TRB_NORMAL) continue;
             uint64_t buf = (uint64_t)trb[1] << 32 | trb[0];
             uint32_t want = trb[2] & 0x1ffff;
-            if (want <= 2) {
-                transfer_event(x, at, CC_SUCCESS, want, slot, dci);
-                continue;
+            uint32_t sent = 0;
+            if (x->cam_pkt_rem == 0) {
+                if (want <= 2) {
+                    if (ioc) transfer_event(x, at, CC_SUCCESS, want, slot, dci);
+                    continue;
+                }
+                uint32_t rem = x->cam_len - x->cam_off;
+                uint32_t pkt_data = max_payload - 2;
+                if (pkt_data > rem) pkt_data = rem;
+                int eof = (x->cam_off + pkt_data == x->cam_len);
+                uint8_t hdr[2] = {0x02, (uint8_t)(0x80 | (eof ? 0x02 : 0x00) | (x->cam_fid & 1))};
+                wr(x, buf, hdr, 2);
+                uint32_t chunk = want - 2;
+                if (chunk > pkt_data) chunk = pkt_data;
+                wr(x, buf + 2, x->cam_buf + x->cam_off, chunk);
+                x->cam_off += chunk;
+                x->cam_pkt_rem = pkt_data - chunk;
+                sent = 2 + chunk;
+            } else {
+                uint32_t chunk = want;
+                if (chunk > x->cam_pkt_rem) chunk = x->cam_pkt_rem;
+                if (chunk > 0) wr(x, buf, x->cam_buf + x->cam_off, chunk);
+                x->cam_off += chunk;
+                x->cam_pkt_rem -= chunk;
+                sent = chunk;
             }
-            uint32_t rem = x->cam_len - x->cam_off;
-            uint32_t chunk = want - 2;
-            if (chunk > rem) chunk = rem;
-            int eof = (x->cam_off + chunk == x->cam_len);
-            uint8_t hdr[2] = {0x02, (uint8_t)(0x80 | (eof ? 0x02 : 0x00) | (x->cam_fid & 1))};
-            wr(x, buf, hdr, 2);
-            wr(x, buf + 2, x->cam_buf + x->cam_off, chunk);
-            x->cam_off += chunk;
-            if (eof) {
+            if (x->cam_off == x->cam_len && x->cam_pkt_rem == 0) {
                 x->cam_fid ^= 1;
                 x->cam_frames++;
             }
-            uint32_t sent = 2 + chunk;
-            transfer_event(x, at, sent < want ? CC_SHORT_PACKET : CC_SUCCESS, want - sent, slot, dci);
+            int is_short = (sent < want);
+            if (is_short) {
+                uint64_t short_at = at;
+                int had_ioc = ioc;
+                while (ch && ring_peek(x, r, trb, &at)) {
+                    ch = (trb[3] >> 4) & 1;
+                    if ((trb[3] >> 5) & 1) had_ioc = 1;
+                    ring_advance(r);
+                }
+                if (isp || had_ioc) transfer_event(x, short_at, CC_SHORT_PACKET, want - sent, slot, dci);
+            } else if (ioc) {
+                transfer_event(x, at, CC_SUCCESS, 0, slot, dci);
+            }
         }
     } else {
         while (x->tp_rhead != x->tp_rtail && ring_peek(x, r, trb, &at)) {
@@ -804,10 +861,15 @@ static int configure_endpoints(HvXhci *x, int slot, uint64_t input, int deconfig
     struct HvXhciSlot *s = &x->slots[slot];
     uint64_t out = out_ctx(x, slot);
     if (deconfigure) {
+        if (s->dev == 3 && x->uvc_streaming) { x->uvc_streaming = 0; cam_notify_state(0); }
         for (int dci = 2; dci < HV_XHCI_EPS; dci++) s->ep_running[dci] = 0;
         return CC_SUCCESS;
     }
     uint32_t drop = rd32(x, input), add = rd32(x, input + 4);
+    if (s->dev == 3 && (drop & (1u << 3)) && !(add & (1u << 3)) && x->uvc_streaming) {
+        x->uvc_streaming = 0;
+        cam_notify_state(0);
+    }
     for (int dci = 2; dci < HV_XHCI_EPS; dci++) {
         if (drop & (1u << dci)) {
             s->ep_running[dci] = 0;
@@ -895,6 +957,10 @@ static void run_commands(HvXhci *x) {
         }
         case TRB_STOP_EP: {
             int dci = (trb[3] >> 16) & 0x1f;
+            if (x->slots[slot].dev == 3 && dci == 3 && x->uvc_streaming) {
+                x->uvc_streaming = 0;
+                cam_notify_state(0);
+            }
             x->slots[slot].ep_running[dci] = 0;
             set_ep_state(x, slot, dci, 3);
             /* The dequeue pointer goes back into the context for the driver to read. */
@@ -935,7 +1001,7 @@ static void run_commands(HvXhci *x) {
    Magic Trackpad 2 is. */
 static void port_connect(HvXhci *x) {
     for (int p = 0; p < HV_XHCI_PORTS; p++) {
-        x->portsc[p] = PORT_PP | PORT_CCS | PORT_CSC | (uint32_t)((p == 1 || p == 3) ? SPEED_HIGH : SPEED_FULL) << PORT_SPEED_SHIFT | 7u << PORT_PLS_SHIFT;
+        x->portsc[p] = PORT_PP | PORT_CCS | PORT_CSC | (uint32_t)(p == 3 ? 3 : (p == 1 ? SPEED_HIGH : SPEED_FULL)) << PORT_SPEED_SHIFT | 7u << PORT_PLS_SHIFT;
         port_event(x, p);
     }
 }
@@ -1000,7 +1066,7 @@ static void reset(HvXhci *x) {
     x->cam_fid = 0;
     uvc_init_probe(x->uvc_probe);
     for (int p = 0; p < HV_XHCI_PORTS; p++)
-        x->portsc[p] = PORT_PP | PORT_CCS | PORT_CSC | (uint32_t)((p == 1 || p == 3) ? SPEED_HIGH : SPEED_FULL) << PORT_SPEED_SHIFT | 7u << PORT_PLS_SHIFT;
+        x->portsc[p] = PORT_PP | PORT_CCS | PORT_CSC | (uint32_t)(p == 3 ? 3 : (p == 1 ? SPEED_HIGH : SPEED_FULL)) << PORT_SPEED_SHIFT | 7u << PORT_PLS_SHIFT;
     update_irq(x);
 }
 
@@ -1564,7 +1630,7 @@ void hv_xhci_scroll(HvXhci *x, int dx, int dy) {
 
 
 int hv_xhci_camera_push(HvXhci *x, const uint8_t *jpeg, uint32_t len) {
-    if (!x || !jpeg || len == 0 || len > 500000) return 0;
+    if (!x || !jpeg || len == 0 || len > 1048576) return 0;
     pthread_mutex_lock(&x->mu);
     if (!x->uvc_streaming) {
         pthread_mutex_unlock(&x->mu);
@@ -1587,6 +1653,7 @@ int hv_xhci_camera_push(HvXhci *x, const uint8_t *jpeg, uint32_t len) {
     memcpy(x->cam_buf, jpeg, len);
     x->cam_len = len;
     x->cam_off = 0;
+    x->cam_pkt_rem = 0;
     pthread_mutex_unlock(&x->mu);
     if (x->m) hv_machine_wake(x->m);
     return 1;

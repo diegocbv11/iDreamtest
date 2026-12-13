@@ -12,6 +12,17 @@ int main(void) {
         HvSharedPlanes *consumer = hv_planes_acquire(table, @"tile", [NSObject new]);
         assert(consumer == first && consumer->image == producer);
         assert(((uint64_t *)consumer->hashes.bytes)[2] == 42);
+        assert(!hv_planes_pending(first));
+        uint64_t older = hv_planes_write(first);
+        assert(hv_planes_pending(consumer) == older);
+        uint64_t newer = hv_planes_write(consumer);
+        os_unfair_lock_lock(&first->pixelLock);
+        assert(!hv_planes_current(first, older));
+        assert(hv_planes_current(first, newer));
+        first->pending = NO;
+        assert(!hv_planes_current(consumer, newer));
+        os_unfair_lock_unlock(&first->pixelLock);
+        assert(!hv_planes_pending(consumer));
         hv_planes_release(table, @"tile", producer);
         assert(table[@"tile"] == consumer && consumer->users == 1);
         hv_planes_release(table, @"tile", producer);

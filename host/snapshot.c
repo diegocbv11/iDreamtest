@@ -524,8 +524,12 @@ static void save_devices(W *w, HvVmapple *b) {
         save_pci(w, XHCI, &x->pci);
         pthread_mutex_lock(&x->mu);
         w_section(w, XHCI, (const uint8_t *)x + offsetof(HvXhci, usbcmd), offsetof(HvXhci, mu) - offsetof(HvXhci, usbcmd));
-        w_section(w, XHCI, (const uint8_t *)x + offsetof(HvXhci, reports), sizeof(HvXhci) - offsetof(HvXhci, reports));
+        HvXhci saved;
+        size_t off = offsetof(HvXhci, reports), len = sizeof saved - off;
+        memcpy((uint8_t *)&saved + off, (const uint8_t *)x + off, len);
         pthread_mutex_unlock(&x->mu);
+        hv_xhci_clear_saved_camera(&saved);
+        w_section(w, XHCI, (const uint8_t *)&saved + off, len);
     }
     size_t pn = hv_pvg_lite_state(b->pvg, NULL, 0);
     uint8_t *pb = malloc(pn);
@@ -579,8 +583,12 @@ static int load_devices(R *r, HvVmapple *b, void **display, uint64_t *display_le
             r_section(r, XHCI, (uint8_t *)x + offsetof(HvXhci, usbcmd), offsetof(HvXhci, mu) - offsetof(HvXhci, usbcmd)) ||
             r_section(r, XHCI, (uint8_t *)&saved + off, len))
             return -1;
+        // Old snapshots can contain an address from a previous process.
+        hv_xhci_clear_saved_camera(&saved);
         if (!hv_xhci_input_state_valid(&saved)) return r->err = EINVAL, -1;
         pthread_mutex_lock(&x->mu);
+        saved.cam_buf = x->cam_buf;
+        saved.cam_cap = x->cam_cap;
         memcpy((uint8_t *)x + off, (uint8_t *)&saved + off, len);
         pthread_mutex_unlock(&x->mu);
     }

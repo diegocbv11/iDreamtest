@@ -19,7 +19,7 @@ import UIKit
 ///   cpus N             the CPUs setting (1-6) for the next Mac started; it stays, so set it back afterwards
 ///   env NAME [VALUE]   set (or unset) an engine environment setting for the next Mac started
 ///   balloon MB         ask the Mac for that much of its memory back (HV_BALLOON set), log what it gave
-///   snap [NAME]        the Mac's screen (1920x1320) into Documents/NAME.jpg (snap.jpg)
+///   snap [NAME]        the Mac's screen (1920x1080) into Documents/NAME.jpg (snap.jpg)
 ///   log TEXT           a marker in henge.log
 ///   stop               stop the Mac
 ///   exit               quit Henge
@@ -114,7 +114,7 @@ enum Autopilot {
         case "snap": // the Mac's screen, full size, into Documents/snap.jpg (or NAME.jpg): "snap", "snap safari"
             let name = arg.isEmpty ? "snap" : arg
             let url = docs.appendingPathComponent("\(name).jpg")
-            if let image = MacPreview.capture(width: 1920, height: 1320),
+            if let image = MacPreview.capture(width: 1920, height: 1080),
                let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.9), (try? data.write(to: url, options: .atomic)) != nil {
                 HengeLog.log("autopilot", "snap \(url.lastPathComponent), \(data.count / 1024) KB")
             } else {

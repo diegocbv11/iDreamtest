@@ -94,8 +94,18 @@ typedef struct HvXhci {
     uint32_t cam_cap;
     uint32_t cam_len;
     uint32_t cam_off;
+    uint32_t cam_pkt_rem;
     uint64_t cam_frames;
 } HvXhci;
+
+/* Only for the detached snapshot copy. A host allocation and a partial
+   JPEG cannot survive process restart. Keep the saved USB layout intact. */
+static inline void hv_xhci_clear_saved_camera(HvXhci *saved) {
+    saved->uvc_streaming = 0;
+    saved->cam_buf = NULL;
+    saved->cam_cap = saved->cam_len = saved->cam_off = saved->cam_pkt_rem = 0;
+    saved->cam_fid = 0;
+}
 
 typedef void (*hv_xhci_cam_cb)(int active);
 void hv_xhci_set_cam_callback(hv_xhci_cam_cb cb);

@@ -280,7 +280,20 @@ static void resume_input(void) {
     puts("input resume: 100 cycles with interrupted clicks, scrolls and repeated contact IDs passed");
 }
 
+static void camera_snapshot(void) {
+    uint8_t frame[32] = {0};
+    HvXhci saved = {.uvc_streaming = 1, .cam_buf = frame, .cam_cap = sizeof frame,
+                    .cam_len = 31, .cam_off = 20, .cam_pkt_rem = 11, .cam_fid = 1};
+    saved.state[2] = 4;
+    saved.uvc_probe[3] = 2;
+    hv_xhci_clear_saved_camera(&saved);
+    assert(!saved.cam_buf && !saved.cam_len && !saved.cam_cap && !saved.cam_pkt_rem);
+    assert(!saved.cam_off && !saved.cam_fid && !saved.uvc_streaming);
+    assert(saved.state[2] == 4 && saved.uvc_probe[3] == 2);
+}
+
 int main(void) {
+    camera_snapshot();
     assert(!hv_machine_add_ram(&machine, 0x1000, sizeof(guest), guest, 0));
     machine.stats_interval = 1;
     mouse_reports();

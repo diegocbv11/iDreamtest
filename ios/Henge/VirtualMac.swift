@@ -287,8 +287,12 @@ struct VirtualMac: Identifiable, Codable, Hashable {
     }
     var isAvailable: Bool { Machines.isAvailable(self) }
     var locationLabel: String { isExternal ? (externalDriveName ?? "External Drive") : "This \(Device.name)" }
-    var isRetina: Bool { false }
-    var screen: (width: Int, height: Int) { (1920, 1320) }
+    var isRetina: Bool { Device.isPad && (retina ?? false) }
+    var screen: (width: Int, height: Int) {
+        if isRetina { return Device.retinaScreen }
+        if adaptsToHost { return Device.fittingScreen }
+        return (screenWidth ?? 1920, screenHeight ?? 1080)
+    }
     var aspect: CGFloat { CGFloat(screen.width) / CGFloat(screen.height) }
 
     var directory: URL { Machines.directory(for: self) }

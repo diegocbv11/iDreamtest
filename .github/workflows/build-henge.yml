@@ -139,6 +139,11 @@ jobs:
         run: |
           set -euxo pipefail
           VERSION="$INPUT_VERSION"
+          # Integration builds follow the checked-in base, even when the
+          # latest public release on the fork is still an older version.
+          if [[ -z "$VERSION" && "$GITHUB_REF_NAME" == "sonoma-218" ]]; then
+            VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios/Henge/Info.plist)"
+          fi
           if [ -z "$VERSION" ]; then
             LATEST_TAG="$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
             LATEST_TAG="${LATEST_TAG#v}"

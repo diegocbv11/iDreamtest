@@ -11,7 +11,7 @@ enum Device {
     static let marketingName = "Test phone"
     static let chipName: String? = nil
     static func snappedModelIdentifier(forOS osName: String?) -> String { "iPhone19,4" }
-    static let isPad = true
+    static var isPad = true
     static let fittingScreen = (width: 1920, height: 1080)
     static let retinaScreen = (width: 2560, height: 1440)
 }
@@ -70,12 +70,22 @@ struct VirtualMacMemoryTests {
     }
 
     static func main() throws {
-        for automatic in [false, true] {
-            var guest = mac(automatic: automatic)
-            guest.retina = true
-            guest.screenWidth = 1600
-            guest.screenHeight = 900
-            try check(guest.screen == (1920, 1320) && !guest.isRetina, "Fixed 1920 × 1320 mode")
+        for pad in [false, true] {
+            Device.isPad = pad
+            for automatic in [false, true] {
+                var guest = mac(automatic: automatic)
+                for (width, height) in [(2670, 1878), (1602, 1128), (1336, 940), (1920, 1320), (1600, 900)] {
+                    guest.retina = false
+                    guest.screenWidth = width
+                    guest.screenHeight = height
+                    let restored = try JSONDecoder().decode(VirtualMac.self, from: JSONEncoder().encode(guest))
+                    let expected = automatic ? Device.fittingScreen : (width: width, height: height)
+                    try check(restored.screen == expected, "Restore saved display or adapt to host")
+                    guest.retina = true
+                    try check(guest.isRetina == pad, "Retina follows device support")
+                    try check(guest.screen == (pad ? Device.retinaScreen : expected), "Retina screen policy")
+                }
+            }
         }
         let previousFile = getenv("HV_RAM_FILE").map { String(cString: $0) }
         defer {

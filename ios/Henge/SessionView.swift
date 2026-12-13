@@ -13,7 +13,7 @@ struct SessionView: View {
     @State private var error: String?
     @State private var state: Int32 = 0
     @State private var bootAttempt = 0
-    @State private var bootInRecovery = false
+    @State private var recoveryBootHops = 0
     @State private var retainedSnapshot = false
     @State private var confirmDiscard = false
     @State private var cpusOn: Int32 = 0
@@ -34,6 +34,8 @@ struct SessionView: View {
     @State private var ramMode: Int32 = 0
     @State private var runningMac: VirtualMac?
     @AppStorage("henge.matchScreenColors") private var matchScreenColors = true
+    @AppStorage(CameraForwarder.qualityKey) private var cameraQuality = "1080p"
+    @State private var copiedTerminalTag: String? = nil
     @AppStorage("henge.display.brightness") private var screenBrightness = 1.0
     @AppStorage("henge.cursor.scale") private var cursorScale = Device.isPad ? 1 : 3
     @AppStorage("henge.cursor.sharp") private var sharpCursor = true
@@ -920,7 +922,7 @@ struct SessionView: View {
                     if state == 1 {
                         Button(L10n.text("Reboot to Recovery"), role: .destructive) {
                             showDetails = false
-                            bootInRecovery = true
+                            recoveryBootHops = 2
                             let currentMac = runningMac ?? mac
                             InstantResume.forceStop(currentMac)
                         }
@@ -931,6 +933,19 @@ struct SessionView: View {
                 }
                 Section(L10n.text("Memory Status")) {
                     MemoryStatusView(ramMB: requestedRAMMB)
+                }
+                Section(L10n.text("Camera")) {
+                    Picker(L10n.text("Camera Quality"), selection: $cameraQuality) {
+                        Text("480p").tag("480p")
+                        Text("720p").tag("720p")
+                        Text("1080p").tag("1080p")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: cameraQuality) { _ in
+                        CameraForwarder.shared.restartIfRunning()
+                    }
+                    Text(L10n.text("Adjusts front UVC webcam resolution sent to macOS. 1080p is crispest; 720p/480p saves bandwidth."))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section(L10n.text("Display")) {
                     Toggle(L10n.text("Match Screen Colors"), isOn: $matchScreenColors)
@@ -951,6 +966,61 @@ struct SessionView: View {
                     Slider(value: $scrollSpeed, in: 0.1...1.5)
                     Text(L10n.text("macOS provides low-resolution cursor bitmaps; 1× looks sharpest on iPad. Scroll speed applies immediately."))
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section(L10n.text("Terminal Commands")) {
+                    Button {
+                        UIPasteboard.general.string = "sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false; sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false; sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false; sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate ConfigDataInstall -bool false; sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate CriticalUpdateInstall -bool false; sudo defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false; echo \"Auto-updates disabled\""
+                        copiedTerminalTag = "updates"
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(copiedTerminalTag == "updates" ? L10n.text("Copied: Stop macOS Updates") : L10n.text("Stop macOS Updates"))
+                                    .font(.system(size: 15, weight: .medium))
+                                Text(L10n.text("Disables automatic macOS update checks & downloads"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: copiedTerminalTag == "updates" ? "checkmark.circle.fill" : "doc.on.doc")
+                                .foregroundStyle(copiedTerminalTag == "updates" ? Color.green : Color.accentColor)
+                        }
+                    }
+
+                    Button {
+                        UIPasteboard.general.string = "yes | sudo diskutil repairDisk disk0; sudo diskutil apfs resizeContainer disk0s2 0"
+                        copiedTerminalTag = "resize"
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(copiedTerminalTag == "resize" ? L10n.text("Copied: Resize SSD") : L10n.text("Resize SSD"))
+                                    .font(.system(size: 15, weight: .medium))
+                                Text(L10n.text("Expands macOS APFS partition after increasing disk size"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: copiedTerminalTag == "resize" ? "checkmark.circle.fill" : "doc.on.doc")
+                                .foregroundStyle(copiedTerminalTag == "resize" ? Color.green : Color.accentColor)
+                        }
+                    }
+
+                    Button {
+                        UIPasteboard.general.string = "sudo sh -c 'rm -rf /var/db/fpsd/adi/* /Users/Shared/adi/*' && rm -rf ~/Library/Caches/com.apple.akd* ~/Library/Caches/com.apple.authkit* ~/Library/Caches/com.apple.AppleMediaServices* ~/Library/Caches/CloudKit/com.apple.akd* 2>/dev/null; sudo killall -9 adid akd accountsd appleaccountd followupd apsd cloudd 2>/dev/null; echo \"done\""
+                        copiedTerminalTag = "appleid"
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(copiedTerminalTag == "appleid" ? L10n.text("Copied: Delete Apple ID Cache") : L10n.text("Delete Apple ID Cache"))
+                                    .font(.system(size: 15, weight: .medium))
+                                Text(L10n.text("Clears stuck AuthKit & iCloud cache on sign-in errors"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: copiedTerminalTag == "appleid" ? "checkmark.circle.fill" : "doc.on.doc")
+                                .foregroundStyle(copiedTerminalTag == "appleid" ? Color.green : Color.accentColor)
+                        }
+                    }
                 }
                 Section(L10n.text("Clipboard & Folder Sharing")) {
                     LabeledContent(L10n.text("Status"), value: helperRunning ? L10n.text("Active") : L10n.text("Not Configured"))
@@ -1106,8 +1176,10 @@ struct SessionView: View {
             self.error = L10n.format("Could not verify snapshot, VM not started: %@", error.localizedDescription)
             return
         }
-        let wantRecovery = bootInRecovery
-        bootInRecovery = false
+        let wantRecovery = recoveryBootHops > 0
+        if recoveryBootHops > 0 {
+            recoveryBootHops -= 1
+        }
         henge_vm_set_recovery(wantRecovery ? 1 : 0)
         let rc: Int32
         if hasSnapshot && !wantRecovery {
@@ -1195,7 +1267,7 @@ struct SessionView: View {
                 henge_vm_absolute_cancel()
                 UIApplication.shared.isIdleTimerDisabled = false
                 HengeLog.log("session", "showing stopped Mac: \(String(cString: henge_vm_exit_reason()))")
-                if (henge_vm_exit_outcome() == Int32(HENGE_VM_OUTCOME_RESTART.rawValue) || bootInRecovery) && henge_vm_can_start() != 0 {
+                if (henge_vm_exit_outcome() == Int32(HENGE_VM_OUTCOME_RESTART.rawValue) || recoveryBootHops > 0) && henge_vm_can_start() != 0 {
                     bootAttempt += 1
                 }
                 break

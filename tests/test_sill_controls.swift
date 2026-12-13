@@ -440,6 +440,22 @@ struct SillControlsTests {
             expect(abs(frame.midX - size.width / 2) < 0.01, "Centered horizontally")
             expect(abs(frame.width / frame.height - 1920.0 / 1320.0) < 0.001, "No distortion")
         }
+        // The deck and touch region must follow the guest's selected aspect.
+        let duoOpen = CGSize(width: 890, height: 626)
+        let duoFolded = CGSize(width: 626, height: 890)
+        for (w, h) in [(2670, 1878), (1602, 1128), (1336, 940), (1920, 1320), (2752, 2064), (2622, 1206), (900, 1200)] {
+            let aspect = CGFloat(w) / CGFloat(h)
+            let open = SessionHUDPolicy.openScreen(full: duoOpen, aspect: aspect)
+            let desk = SessionHUDPolicy.tableScreen(full: duoFolded, aspect: aspect)
+            expect(desk.minY >= 9 && desk.maxY <= duoFolded.height / 2 - 9, "Display above hinge")
+            expect(desk.minX >= 9 && desk.maxX <= duoFolded.width - 9, "Display inside metal rim")
+            for viewport in [open, desk] {
+                expect(abs(viewport.width / viewport.height - aspect) < 0.001, "Preset preserves guest aspect")
+                let center = SillTouchEngine.absolutePoint(location: CGPoint(x: viewport.midX, y: viewport.midY),
+                                                           in: viewport, fallbackSize: duoOpen)
+                expect(abs(Int(center.x) - 16384) <= 1 && abs(Int(center.y) - 16384) <= 1, "Preset touch center")
+            }
+        }
         let ratio: CGFloat = 1920.0 / 1320.0
         for width in [CGFloat(420), 480, 560, 660, 760, 960] {
             for shape in [CGFloat(1.38), ratio, 1.53] {
