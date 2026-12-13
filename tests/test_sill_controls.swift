@@ -435,10 +435,40 @@ struct SillControlsTests {
         let screenRect = CGRect(x: 100, y: 50, width: 800, height: 600)
         for size in [CGSize(width: 960, height: 1320), CGSize(width: 800, height: 1300), CGSize(width: 1000, height: 1200)] {
             let frame = SessionHUDPolicy.tableScreen(full: size, aspect: 1920.0 / 1320.0)
-            expect(frame.minY == 0, "Desk display touches the upper edge")
+            expect(frame.minY >= 10 && frame.minX >= 10, "Desk display leaves space for its outside rim")
             expect(frame.maxY <= size.height / 2, "Display stays above keyboard and trackpad")
             expect(abs(frame.midX - size.width / 2) < 0.01, "Centered horizontally")
             expect(abs(frame.width / frame.height - 1920.0 / 1320.0) < 0.001, "No distortion")
+        }
+        let ratio: CGFloat = 1920.0 / 1320.0
+        for width in [CGFloat(420), 480, 560, 660, 760, 960] {
+            for shape in [CGFloat(1.38), ratio, 1.53] {
+                let open = CGSize(width: width * shape, height: width)
+                let fit = SessionHUDPolicy.openScreen(full: open, aspect: ratio)
+                let radius = min(CGFloat(64), width * 0.13)
+                let cornerDistance = hypot(max(0, radius - fit.minX), max(0, radius - fit.minY))
+                expect(cornerDistance <= radius, "All four centered corners clear the estimated curve")
+                expect(abs(fit.midX - open.width / 2) < 0.001 && abs(fit.midY - open.height / 2) < 0.001, "Centered open desktop")
+                expect(abs(fit.width / fit.height - ratio) < 0.001, "No stretching in open fit")
+                expect(fit.width >= min(open.width, open.height * ratio) * 0.91, "Keep narrow margins")
+                let folded = CGSize(width: width, height: width * shape)
+                let screen = SessionHUDPolicy.tableScreen(full: folded, aspect: ratio)
+                let lower = CGSize(width: width, height: folded.height / 2)
+                expect(screen.maxY + 9 <= lower.height && screen.minY >= 9, "Rim clears the hinge")
+                for viewport in [fit, screen] {
+                    let end = SillTouchEngine.absolutePoint(location: CGPoint(x: viewport.maxX, y: viewport.maxY),
+                                                           in: viewport, fallbackSize: open)
+                    let start = SillTouchEngine.absolutePoint(location: viewport.origin, in: viewport, fallbackSize: open)
+                    expect(start.x == 0 && start.y == 0 && end.x == 32767 && end.y == 32767, "Touch spans the visible image")
+                }
+                for bottom in [CGFloat(0), 21, 34] {
+                    let deck = SessionHUDPolicy.NotebookDeck(size: lower, bottom: bottom)
+                    expect(deck.keyboard.maxY < deck.trackpad.minY, "No keyboard and trackpad overlap")
+                    expect(deck.trackpad.maxY <= lower.height - bottom + 0.01, "Trackpad clears the home indicator")
+                    expect(abs(deck.trackpad.midX - width / 2) < 0.01, "Trackpad centered")
+                    expect(deck.keyboard.width > width * 0.9 && deck.trackpad.height > 82, "Usable keyboard and trackpad")
+                }
+            }
         }
         let panel = CGRect(x: 40, y: 12, width: 960, height: 660)
         for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {

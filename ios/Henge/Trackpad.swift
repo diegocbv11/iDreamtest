@@ -12,6 +12,8 @@ struct Trackpad: UIViewRepresentable {
     static let revealTap = Notification.Name("henge.trackpad.revealTap")
 
     var acceptsInput = true
+    var notebookPad = false
+    var onContact: (() -> Void)? = nil
     var touchMode: TrackpadTouchMode = .trackpad
     var screenRect: CGRect = .zero
     var pointerSpeed: Double = 1.0
@@ -33,6 +35,8 @@ struct Trackpad: UIViewRepresentable {
     private func applyConfig(to view: Surface) {
         if view.isUserInteractionEnabled && !acceptsInput { view.resetInput() }
         view.isUserInteractionEnabled = acceptsInput
+        view.notebookPad = notebookPad
+        view.onContact = onContact
         view.screenRect = screenRect
         view.pointerSpeed = pointerSpeed
         view.scrollSpeed = scrollSpeed
@@ -61,7 +65,9 @@ struct Trackpad: UIViewRepresentable {
         var scrollFactor: Double = 1
         var onToggleHud: (() -> Void)?
 
-        private var tapsClick: Bool { VolumeClicks.inputMode == .touchscreen }
+        var notebookPad = false
+        var onContact: (() -> Void)?
+        private var tapsClick: Bool { notebookPad || VolumeClicks.inputMode == .touchscreen }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -120,6 +126,7 @@ struct Trackpad: UIViewRepresentable {
             }
             flushPendingClickRelease()
             if engine.activeFingerCount == 0 {
+                onContact?()
                 lightBuzz.prepare()
                 mediumBuzz.prepare()
             }

@@ -89,19 +89,16 @@ struct SillVirtualKeyboardView: View {
             let minAllowedWidth = isPad ? min(375, maxAllowedWidth) : min(250, maxAllowedWidth)
             let baseDeckWidth: CGFloat = isPad ? 580 : min(max(container.width - 10, minAllowedWidth), 430)
             let deckWidth = docked ? container.width : min(max(baseDeckWidth * CGFloat(liveScale), minAllowedWidth), maxAllowedWidth)
-            let s = docked ? min(deckWidth / 420, 1.15) : deckWidth / (isPad ? 580 : 420)
-            let rowSpacing: CGFloat = docked ? max(5.5 * s, 4) : max((isPad ? 5.5 : 4) * s, 3.5)
-            let controlScale: CGFloat = docked ? min(1.65, max(1, (container.height - (showCompose ? 36 : 0)) / 250), deckWidth / 300) : 1
-            let stripScale = docked ? max(s, controlScale * 0.88) : s
-            let headerHeight = 26 * controlScale + 4 + max(24 * stripScale, 22) + 2
-            let gaps = max(6 * s, 4) * (showCompose ? 2 : 1) + rowSpacing * 4
-            let keySpace = container.height - headerHeight - gaps - 7 - max(10 * s, 8) - (showCompose ? 30 : 0)
-            let keyHeight: CGFloat = docked ? max(22, keySpace / 5) : (isPad ? 40 : 34) * s
+            let s = docked ? min(deckWidth / 450, container.height / 164, 1.18) : deckWidth / (isPad ? 580 : 420)
+            let rowSpacing: CGFloat = docked ? max(3, 4 * s) : max((isPad ? 5.5 : 4) * s, 3.5)
+            let inset: CGFloat = docked ? rowSpacing : 7
+            let bottomInset: CGFloat = docked ? inset : max(10 * s, 8)
+            let keyHeight: CGFloat = docked ? max(1, (container.height - inset - bottomInset - rowSpacing * 4) / 5) : (isPad ? 40 : 34) * s
             let keySpacing: CGFloat = max((isPad ? 5 : 3.5) * s, 2.5)
             let keyRadius: CGFloat = max((isPad ? 7.5 : 6) * s, 5)
-            let deckPaddingH: CGFloat = max((isPad ? 10 : 7) * s, 6)
+            let deckPaddingH: CGFloat = docked ? inset : max((isPad ? 10 : 7) * s, 6)
             let innerWidth = max(deckWidth - deckPaddingH * 2, 200)
-            let deckRadius: CGFloat = isPad ? 22 : 18
+            let deckRadius: CGFloat = docked ? keyRadius + inset : (isPad ? 22 : 18)
 
             let estimatedDeckHeight: CGFloat = (showCompose ? 42 : 0) + 36 + keyHeight * 5 + rowSpacing * 4 + 34
             let halfW = deckWidth / 2
@@ -115,18 +112,19 @@ struct SillVirtualKeyboardView: View {
             let centerY = min(max(normY * container.height + dragDelta.height, minY), maxY)
 
             VStack(spacing: max(6 * s, 4)) {
-                headerAndShortcutsBar(
-                    scale: stripScale,
-                    controls: controlScale,
-                    innerWidth: innerWidth,
-                    containerSize: container,
-                    horizontalBounds: minX...maxX
-                )
-
-                if showCompose {
-                    composeBar(scale: s)
-                        .frame(width: innerWidth)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                if !docked {
+                    headerAndShortcutsBar(
+                        scale: s,
+                        controls: 1,
+                        innerWidth: innerWidth,
+                        containerSize: container,
+                        horizontalBounds: minX...maxX
+                    )
+                    if showCompose {
+                        composeBar(scale: s)
+                            .frame(width: innerWidth)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
 
                 VStack(spacing: rowSpacing) {
@@ -152,10 +150,16 @@ struct SillVirtualKeyboardView: View {
                 .frame(width: innerWidth)
             }
             .padding(.horizontal, deckPaddingH)
-            .padding(.top, 7)
-            .padding(.bottom, max(10 * s, 8))
+            .padding(.top, inset)
+            .padding(.bottom, bottomInset)
             .frame(width: deckWidth, height: docked ? container.height : nil)
-            .background { deckSurface(radius: deckRadius) }
+            .background {
+                if docked {
+                    RoundedRectangle(cornerRadius: deckRadius, style: .continuous).fill(Color(white: 0.075))
+                } else {
+                    deckSurface(radius: deckRadius)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if !docked { cornerResizeHandle(baseDeckWidth: baseDeckWidth) }
             }
@@ -171,7 +175,7 @@ struct SillVirtualKeyboardView: View {
                     )
                     .allowsHitTesting(false)
             }
-            .shadow(color: Color.black.opacity(0.42), radius: 26, y: 10)
+            .shadow(color: Color.black.opacity(0.42), radius: docked ? 1 : 26, y: docked ? 1 : 10)
             .environment(\.colorScheme, .dark)
             .position(x: docked ? container.width / 2 : centerX, y: docked ? container.height / 2 : centerY)
             .gesture(
@@ -465,7 +469,7 @@ struct SillVirtualKeyboardView: View {
         let totalWeight = keys.reduce(0.0) { $0 + $1.weight }
         let usableLeftWidth = max(leftWidth - keySpacing * CGFloat(max(keys.count - 1, 0)), 1)
         let arrowKeyWidth = max((arrowClusterWidth - arrowSpacing * 2) / 3, 18)
-        let halfArrowHeight = max((keyHeight - 2.5) / 2, 12)
+        let halfArrowHeight = max((keyHeight - 2.5) / 2, docked ? 1 : 12)
 
         return HStack(spacing: keySpacing) {
             // Bottom-left Globe key: switches macOS input source (⌃Space)
@@ -520,6 +524,7 @@ struct SillVirtualKeyboardView: View {
             cornerRadius: radius,
             uiScale: uiScale,
             compact: compact,
+            notebook: docked,
             showPreview: keyPreview,
             reduceMotion: reduceMotion
         )
@@ -595,6 +600,7 @@ private struct AppleFloatingKeycap: View {
     let cornerRadius: CGFloat
     let uiScale: CGFloat
     let compact: Bool
+    let notebook: Bool
     let showPreview: Bool
     let reduceMotion: Bool
 
@@ -710,6 +716,10 @@ private struct AppleFloatingKeycap: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if isInverted {
             shape.fill(Color.white.opacity(isPressed ? 0.85 : 0.95))
+        } else if notebook {
+            shape.fill(LinearGradient(colors: [Color(white: isPressed ? 0.36 : 0.21),
+                                              Color(white: isPressed ? 0.30 : 0.155)],
+                                      startPoint: .top, endPoint: .bottom))
         } else if isReturnKey {
             shape.fill(
                 isPressed
@@ -733,7 +743,7 @@ private struct AppleFloatingKeycap: View {
             || controller.activeModifiers.contains(SillLinuxKey.rightShift)
 
         if spec.code == SillLinuxKey.space {
-            Text(L10n.text("Space"))
+            Text(notebook ? "" : L10n.text("Space"))
                 .font(.system(size: max(11 * uiScale, 9.5), weight: .regular))
                 .foregroundStyle(Color.white.opacity(0.42))
         } else if let symbol = sfSymbol(for: spec.code, active: isInverted, pressed: isPressed) {

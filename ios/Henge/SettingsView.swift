@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @AppStorage(SillTouchEngine.scrollFactorKey) private var touchScroll = SillTouchEngine.defaultScrollFactor
+    @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
@@ -161,6 +162,12 @@ struct SettingsView: View {
                         if #available(iOS 27.1, *) {
                             Toggle("Modo de mesa ao dobrar", isOn: $tableMode)
                         }
+                        Picker("Tela aberta", selection: $fullDesktop) {
+                            Text("Tela inteira com cantos visíveis").tag(true)
+                            Text("Original").tag(false)
+                        }
+                        Text("O ajuste novo preserva os quatro cantos sem esticar o macOS. No modo mesa, toque com quatro dedos para alternar entre o teclado e os controles.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 6) {
                             LabeledContent("Velocidade da rolagem", value: touchScroll.formatted(.percent.precision(.fractionLength(0))))
                             Slider(value: $touchScroll, in: 0.20...1.00, step: 0.05)

@@ -47,6 +47,10 @@ struct SessionView: View {
     @State private var zoomed = false
     @State private var showDetails = false
     @AppStorage(SillTouchEngine.scrollFactorKey) private var touchScroll = SillTouchEngine.defaultScrollFactor
+    @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
+    @State private var priorKeyboard: SessionHUDPolicy.KeyboardPresentation = .none
+    @State private var priorZoom = false
+    @State private var usingLowerPad = false
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
@@ -62,7 +66,14 @@ struct SessionView: View {
     }
 
     private func applyCursor() {
-        henge_vm_set_cursor_style(touchMode == .directPointer ? 0 : Int32(cursorScale), sharpCursor ? 1 : 0)
+        let hidden = touchMode == .directPointer && !(docked && usingLowerPad)
+        henge_vm_set_cursor_style(hidden ? 0 : Int32(cursorScale), sharpCursor ? 1 : 0)
+    }
+
+    private func selectSurface(lower: Bool) {
+        guard usingLowerPad != lower else { return }
+        usingLowerPad = lower
+        applyCursor()
     }
     @State private var showRevealHint = false
     @AppStorage("henge.controls.hintsShown") private var revealHintsShown = 0
@@ -137,12 +148,12 @@ struct SessionView: View {
                 docked: docked,
                 compact: compactPad && !Device.isPad && (closed || full.width < 500),
                 direct: touchMode == .directPointer,
-                sillKeyboardOpen: false,
+                protectCorners: fullDesktop && !Device.isPad && !closed && !display.isExternal && (min(full.width, full.height) >= 500 || Device.marketingName == "iPhone Duo"),
                 centre: zoomCentre,
                 aspect: mac.aspect
             )
             ZStack(alignment: .topLeading) {
-                (landscape || zoomed ? Color.black : Desk.page)
+                (landscape || zoomed || docked ? Color.black : Desk.page)
                 // One view in every layout: it holds the layer the engine draws into.
                 BootDisplay(display: display, role: .device)
                     .opacity(display.isExternal ? 0 : 1)
@@ -161,10 +172,20 @@ struct SessionView: View {
                         }
                     }
                     .frame(width: layout.screen.width, height: layout.screen.height)
-                    .clipShape(RoundedRectangle(cornerRadius: layout.fillsPhone ? 0 : 15, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: layout.fillsPhone || layout.preserveCorners ? 0 : 15, style: .continuous))
                     .overlay {
-                        if !layout.fillsPhone {
+                        if !layout.fillsPhone && !layout.preserveCorners {
                             RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.5)
+                        }
+                    }
+                    .background {
+                        if docked && !zoomed {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(Self.aluminum)
+                                .padding(-9)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color(white: 0.045))
+                                .padding(-6)
                         }
                     }
                     .position(x: layout.screen.midX, y: layout.screen.midY)
@@ -173,6 +194,7 @@ struct SessionView: View {
                 if state != 2 {
                     Trackpad(
                         acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
+                        onContact: { selectSurface(lower: false) },
                         touchMode: touchMode,
                         screenRect: layout.screen.offsetBy(dx: -layout.touch.minX, dy: -layout.touch.minY),
                         pointerSpeed: mouseSpeed,
@@ -191,20 +213,16 @@ struct SessionView: View {
                             .allowsHitTesting(false)
                     }
                     if keyboard == .sill {
-                        SillVirtualKeyboardView(
-                            controller: sillKeyboard,
-                            docked: docked,
-                            onSwitchToIME: {
-                                sillKeyboard.releaseAll()
-                                keyboard = .systemIME
-                            },
-                            onDismiss: {
-                                sillKeyboard.releaseAll()
-                                keyboard = .none
+                        Group {
+                            if docked {
+                                notebookBase(layout)
+                                    .frame(width: full.width, height: full.height / 2)
+                                    .offset(y: full.height / 2)
+                            } else {
+                                sessionKeyboard(docked: false)
+                                    .frame(width: full.width, height: full.height)
                             }
-                        )
-                        .frame(width: full.width, height: docked ? full.height / 2 : full.height)
-                        .offset(y: docked ? full.height / 2 : 0)
+                        }
                         .transition(docked && !reduceMotion ? .offset(y: 12).combined(with: .opacity) : .identity)
                         .zIndex(15)
                     }
@@ -222,7 +240,7 @@ struct SessionView: View {
                         floatingControls(layout)
                             .zIndex(10)
                     }
-                    if pointerRefused && !showRevealHint {
+                    if !docked && pointerRefused && !showRevealHint {
                         Label(L10n.text("Set iDream to full screen to pass trackpad or mouse input to the virtual Mac"), systemImage: "cursorarrow.rays")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white)
@@ -232,7 +250,7 @@ struct SessionView: View {
                             .transition(.opacity)
                             .allowsHitTesting(false)
                     }
-                    if showRevealHint {
+                    if !docked && showRevealHint {
                         Label(L10n.text("Tap with four fingers to show the toolbar"), systemImage: "hand.tap")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white)
@@ -242,7 +260,7 @@ struct SessionView: View {
                             .transition(.opacity)
                             .allowsHitTesting(false)
                     }
-                    if showWallpaperTip && !showRevealHint && !pointerRefused {
+                    if !docked && showWallpaperTip && !showRevealHint && !pointerRefused {
                         Label(L10n.text("Tip: Switch to a solid static wallpaper and set Screen Saver to \"Never\" in macOS System Settings for noticeably smoother performance."), systemImage: "speedometer")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white)
@@ -291,18 +309,27 @@ struct SessionView: View {
                     HingeMonitor(folded: $folded, closed: $closed)
                 }
             }
-            .onChange(of: folded) { partial in
-                guard tableMode, !display.isExternal else { return }
+            .onChange(of: docked) { active in
                 sillKeyboard.releaseAll()
-                if partial && state != 2 {
+                if active {
+                    priorKeyboard = keyboard
+                    priorZoom = zoomed
                     zoomed = false
-                    keyboard = .sill
+                    if state != 2 { keyboard = .sill }
+                } else {
+                    keyboard = state == 2 ? .none : priorKeyboard
+                    zoomed = priorZoom
                 }
+                usingLowerPad = false
+                applyCursor()
+            }
+            .onChange(of: keyboard) { value in
+                if value != .sill { selectSurface(lower: false) }
             }
             .onAppear { shown = layout.shown }
             .onChange(of: layout.shown) { shown = $0 }
         }
-        .statusBarHidden(zoomed || Device.isPad)
+        .statusBarHidden(zoomed || docked || Device.isPad || (fullDesktop && !closed && Device.marketingName == "iPhone Duo"))
         .persistentSystemOverlays(.hidden)
         .sheet(isPresented: $showDetails) { details }
         .confirmationDialog(L10n.format("Force shut down \"%@\"?", String(describing: mac.name)), isPresented: $confirmStop, titleVisibility: .visible) {
@@ -384,6 +411,7 @@ struct SessionView: View {
         let screen: CGRect
         let touch: CGRect     // what is a trackpad besides the pad itself
         let fillsPhone: Bool
+        let preserveCorners: Bool
         let toolsY: CGFloat
         let pad: CGRect
         let insets: EdgeInsets
@@ -393,9 +421,10 @@ struct SessionView: View {
             CGSize(width: min(touch.width / max(screen.width, 1), 1), height: min(touch.height / max(screen.height, 1), 1))
         }
 
-        init(full: CGSize, insets: EdgeInsets, landscape: Bool, zoomed: Bool, typing: Bool, docked: Bool, compact: Bool, direct: Bool, sillKeyboardOpen: Bool = false, centre: CGPoint, aspect: CGFloat) {
+        init(full: CGSize, insets: EdgeInsets, landscape: Bool, zoomed: Bool, typing: Bool, docked: Bool, compact: Bool, direct: Bool, protectCorners: Bool, sillKeyboardOpen: Bool = false, centre: CGPoint, aspect: CGFloat) {
             self.full = full
             self.insets = insets
+            preserveCorners = protectCorners
             let big = full.height >= 600 // an iPad on its side, or a window on one
             if docked {
                 let half = full.height / 2
@@ -426,6 +455,13 @@ struct SessionView: View {
                 fillsPhone = true
                 toolsY = 0
                 pad = .zero
+            } else if landscape && protectCorners && !typing {
+                screen = SessionHUDPolicy.openScreen(full: full, aspect: aspect)
+                touch = direct ? screen : CGRect(origin: .zero, size: full)
+                fillsPhone = true
+                toolsY = 0
+                pad = .zero
+                if screen.minY - insets.top >= 54 { barY = (screen.minY + insets.top) / 2 }
             } else if landscape, big {
                 // Room to keep the controls off the Mac's menu bar, and the Mac above the on-screen keyboard.
                 let bar: CGFloat = 62
@@ -459,9 +495,9 @@ struct SessionView: View {
                 toolsY = 0
                 pad = .zero
             } else {
-                let width = full.width - (compact ? 0 : 16)
+                let width = full.width - (protectCorners ? 12 : (compact ? 0 : 16))
                 let height = width / aspect
-                screen = CGRect(x: compact ? 0 : 8, y: insets.top + 6, width: width, height: height)
+                screen = CGRect(x: (full.width - width) / 2, y: insets.top + 6, width: width, height: height)
                 touch = screen
                 fillsPhone = false
                 toolsY = screen.maxY + 10
@@ -470,6 +506,57 @@ struct SessionView: View {
                 let padHeight = max(bottom - top, 60) * (compact ? 0.72 : 1)
                 pad = CGRect(x: 8, y: compact ? bottom - padHeight : top, width: full.width - 16, height: padHeight)
             }
+        }
+    }
+
+    private static let aluminum = LinearGradient(
+        colors: [Color(white: 0.92), Color(white: 0.75), Color(white: 0.86), Color(white: 0.72)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+    )
+
+    private func sessionKeyboard(docked: Bool) -> some View {
+        SillVirtualKeyboardView(controller: sillKeyboard, docked: docked, onSwitchToIME: {
+            sillKeyboard.releaseAll()
+            keyboard = .systemIME
+        }, onDismiss: {
+            sillKeyboard.releaseAll()
+            keyboard = .none
+        })
+    }
+
+    private func notebookBase(_ layout: Layout) -> some View {
+        let size = CGSize(width: layout.full.width, height: layout.full.height / 2)
+        let deck = SessionHUDPolicy.NotebookDeck(size: size, bottom: layout.insets.bottom)
+        let pad = deck.trackpad
+        let outline = RoundedRectangle(cornerRadius: min(13, pad.height * 0.1), style: .continuous)
+        return ZStack(alignment: .topLeading) {
+            Self.aluminum
+                .overlay(alignment: .top) {
+                    Capsule().fill(Color(white: 0.13)).frame(width: size.width * 0.71, height: 3)
+                }
+                .allowsHitTesting(false)
+            sessionKeyboard(docked: true)
+                .frame(width: deck.keyboard.width, height: deck.keyboard.height)
+                .position(x: deck.keyboard.midX, y: deck.keyboard.midY)
+            Trackpad(
+                acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
+                notebookPad: true,
+                onContact: { selectSurface(lower: true) },
+                touchMode: .trackpad,
+                pointerSpeed: mouseSpeed,
+                scrollSpeed: scrollSpeed,
+                reverseScrolling: reverseScrolling,
+                scrollFactor: SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
+                onToggleHud: toggleControlsFromGesture
+            )
+            .frame(width: pad.width, height: pad.height)
+            .background(outline.fill(LinearGradient(colors: [Color(white: 0.76), Color(white: 0.83)],
+                                                    startPoint: .top, endPoint: .bottom)))
+            .overlay(outline.strokeBorder(Color.black.opacity(0.35), lineWidth: 0.8).allowsHitTesting(false))
+            .shadow(color: .white.opacity(0.75), radius: 0.5, y: 1)
+            .contentShape(outline)
+            .accessibilityLabel("Trackpad")
+            .position(x: pad.midX, y: pad.midY)
         }
     }
 
@@ -951,7 +1038,7 @@ struct SessionView: View {
         renewingNetwork = false
         zoomed = false
         controlsHidden = false
-        keyboard = .none
+        keyboard = docked ? .sill : .none
         sillKeyboard.releaseAll()
         showRevealHint = false
         zoomCentre = CGPoint(x: 0.5, y: 0.5)
