@@ -525,6 +525,39 @@ struct SillControlsTests {
             let mapped = SillTouchEngine.absolutePoint(location: pt, in: panel, fallbackSize: viewSize)
             expect(mapped.x == Int32(x * 32767) && mapped.y == Int32(y * 32767), "Duo screen corner")
         }
+        // Exercise actual down/up actions across an offset desktop, including
+        // a slow release just before hold recognition and adjacent Mac targets.
+        for mode in [TrackpadTouchMode.directPointer, .trackpad] {
+            let surface = SillTouchEngine(mode: mode)
+            var time = 20.0
+            func checkTap(_ point: CGPoint, _ duration: Double, _ expected: CGPoint) {
+                let finger = SillTouchSample(token: 90, location: point, previousLocation: point, timestamp: time)
+                _ = surface.touchesBegan([finger], viewSize: viewSize, screenRect: screenRect,
+                                         tapsClick: true, now: time)
+                let end = time + duration
+                let result = surface.touchesEnded([90], tapsClick: true, tsMs: SillTouchEngine.ms(end), now: end)
+                let target = SillTouchEngine.absolutePoint(location: expected, in: screenRect, fallbackSize: viewSize)
+                if mode == .directPointer {
+                    expect(result.actions == [.absolutePointer(x: target.x, y: target.y, buttons: 1),
+                                              .absolutePointer(x: target.x, y: target.y, buttons: 0), .hapticLight],
+                           "Direct tap reaches the intended target exactly once")
+                } else {
+                    expect(result.actions == [.mouseButton(button: 0, down: true), .mouseButton(button: 0, down: false),
+                                             .hapticLight], "Trackpad tap clicks once without displacing pointer")
+                }
+                time = end + 0.06
+            }
+            for y in 0...8 {
+                for x in 0...8 {
+                    let p = CGPoint(x: 100 + x * 100, y: 50 + y * 75)
+                    checkTap(p, 0.39, p)
+                }
+            }
+            let a = CGPoint(x: 500, y: 350), b = CGPoint(x: 510, y: 350)
+            checkTap(a, 0.06, a)
+            checkTap(b, 0.06, b)
+            checkTap(CGPoint(x: 512, y: 350), 0.06, b)
+        }
         let mappedMid = SillTouchEngine.absolutePoint(location: CGPoint(x: 500, y: 350), in: screenRect, fallbackSize: viewSize)
         expect(mappedMid.x == 16384 && mappedMid.y == 16384, "screenRect center maps accurately to 0...32767 midpoint")
 

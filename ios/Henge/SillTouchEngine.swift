@@ -48,9 +48,11 @@ final class SillTouchEngine {
     static let sensorH: Int32 = 5206
     static let holdDelay: TimeInterval = 0.42
     static let fourFingerHoldDelay: TimeInterval = 0.45
-    static let tapMaxDuration: TimeInterval = 0.36
+    // Avoid a dead interval between tap expiry and the hold recognizer.
+    static let tapMaxDuration: TimeInterval = holdDelay
     static let doubleTapMaxInterval: TimeInterval = 0.40
-    static let doubleTapRadius: CGFloat = 32.0
+    // Only stabilize small jitter. Nearby Mac controls are separate targets.
+    static let doubleTapRadius: CGFloat = 4.0
     static let oneFingerTapTravel: CGFloat = 10.0
     static let twoFingerTapTravel: CGFloat = 20.0
     static let twoFingerHidEngageSlop: CGFloat = 10.0
@@ -220,6 +222,7 @@ final class SillTouchEngine {
     private var wheelY: CGFloat = 0.5
 
     private var lastTapTime: TimeInterval = 0
+    private var lastTapRect = CGRect.zero
     private var lastTapLocation: CGPoint = .zero
     private var lastTapAbs: (x: Int32, y: Int32) = (0, 0)
     private var lastTapButton: Int32 = -1
@@ -291,8 +294,10 @@ final class SillTouchEngine {
             let distToLastTap = hypot(startPoint.x - lastTapLocation.x, startPoint.y - lastTapLocation.y)
             doubleTapArmed = (mode == .directPointer)
                 && (lastTapButton == 0)
+                && screenRect == lastTapRect && now >= lastTapTime
                 && (now - lastTapTime <= Self.doubleTapMaxInterval)
                 && (distToLastTap <= Self.doubleTapRadius)
+            lastTapRect = screenRect
         }
 
         let uniqueNew = samples.filter { s in !fingers.contains(where: { $0.token == s.token }) }
