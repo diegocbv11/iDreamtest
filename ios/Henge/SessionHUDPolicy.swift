@@ -47,8 +47,16 @@ enum SessionHUDPolicy {
             return hypot(max(0, radius - x), max(0, radius - y)) <= max(0, radius - inset)
         }
 
+        // Only captured contacts get extra travel. Keep the top extension
+        // inside the 12 pt separator and let each axis slide independently.
+        func captured(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: min(size.width + 22, max(-22, point.x)),
+                    y: min(size.height + 6, max(-10, point.y)))
+        }
+
         func mapped(_ point: CGPoint) -> CGPoint {
-            CGPoint(x: point.x + (reference.width - size.width) / 2,
+            let point = captured(point)
+            return CGPoint(x: point.x + (reference.width - size.width) / 2,
                     y: point.y + (reference.height - size.height) / 2)
         }
     }
@@ -62,11 +70,11 @@ enum SessionHUDPolicy {
             let gap = max(6, min(12, width * 0.016))
             let separation = max(12, gap)
             let usable = max(1, size.height - max(bottom, gap) - gap - separation)
-            let keys = min(usable * 0.63, width * 0.40)
+            let keys = min(usable * 0.61, width * 0.40)
             let side = max(8, width * 0.028)
             keyboard = CGRect(x: side, y: gap, width: width - 2 * side, height: keys)
-            let height = min(usable - keys, width * 0.36)
-            let w = min(width * 0.68, max(width * 0.48, height * 1.86))
+            let height = min(usable - keys, width * 0.38)
+            let w = min(width * 0.73, max(width * 0.52, height * 1.95))
             trackpad = CGRect(x: (width - w) / 2, y: keys + gap + separation + (usable - keys - height) / 2,
                               width: w, height: height)
         }

@@ -2707,7 +2707,7 @@ static NSString *const screen_shaders = @"#include <metal_stdlib>\n"
         if (layer_generation == generation && layer == target) {
             [cb presentDrawable:drawable];
             [cb commit];
-            last_present_start = start;
+            last_present_start = hv_present_anchor(last_present_start, hz, start, presentation_rate.lock120);
             gpu_frames++;
         } else {
             screen_dirty = YES;

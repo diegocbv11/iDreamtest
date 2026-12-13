@@ -20,6 +20,17 @@ int main(void) {
         }
         assert(submitted == hz);
     }
+    double anchor = 1, now = 1;
+    for (int i = 1; i <= 1200; i++) {
+        now += 0.001;
+        now += hv_present_delay(anchor, 120, now) + (i % 5) * 0.0003;
+        anchor = hv_present_anchor(anchor, 120, now, 1);
+        assert(now >= 1 + i / 120.0 - 1e-8 && now < 1 + i / 120.0 + 0.0013);
+    }
+    assert(hv_present_anchor(anchor, 120, 15, 1) == 15);
+    assert(hv_present_anchor(1, 120, 1.009, 0) == 1.009);
+    assert(hv_present_anchor(1, 20, 1.051, 1) == 1.051);
+    assert(hv_present_delay(1.00005, 120, 1) > 0.008);
     HvPresentationRate locked = {.lock120 = 1};
     assert(hv_present_hz(&locked, 120, 0, 0) == 120);
     assert(hv_present_hz(&locked, 120, 1, 1) == 120);

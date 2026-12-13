@@ -9,9 +9,18 @@ typedef struct {
 /* Pace requests including cursor-only updates at the selected rate. A
    wake a fraction early is preferable to missing the next display refresh. */
 static inline double hv_present_delay(double last, double hz, double now) {
-    if (last <= 0 || hz <= 0 || now < last) return 0;
+    if (last <= 0 || hz <= 0 || now < last - 0.0001) return 0;
     double delay = last + 1.0 / hz - now;
     return delay > 0.0001 ? delay : 0;
+}
+
+/* Dispatch wakes slightly late. Keep the locked cadence anchored to the
+   scheduled slot instead of accumulating that latency on every frame.
+   Rebase after stalls so there is no burst of catch-up work. */
+static inline double hv_present_anchor(double last, double hz, double now, int locked) {
+    if (!locked || hz != 120 || last <= 0) return now;
+    double slot = last + 1.0 / hz;
+    return now >= slot - 0.0001 && now <= slot + 0.002 ? slot : now;
 }
 
 static inline double hv_present_hz(HvPresentationRate *rate, unsigned selected,

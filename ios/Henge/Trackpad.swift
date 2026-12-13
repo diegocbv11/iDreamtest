@@ -114,7 +114,7 @@ struct Trackpad: UIViewRepresentable {
         }
 
         // UIKit keeps delivering a captured touch outside its original view.
-        // Cancel before forwarding a crossing, even if it happens only on lift.
+        // Reject outside lifts to prevent clicks, but retain tracking during motion.
         private func crossedEdge(_ touches: Set<UITouch>) -> Bool {
             guard let pad else { return false }
             return touches.contains { touch in
@@ -170,7 +170,6 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            if crossedEdge(touches) { resetInput(); return }
             let samples = makeSamples(touches)
             guard !samples.isEmpty else { return }
             let ts = event?.timestamp ?? samples[0].timestamp
