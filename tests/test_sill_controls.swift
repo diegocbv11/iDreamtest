@@ -284,6 +284,40 @@ struct SillControlsTests {
             expect(moving, "A long, slow drag still moves past the middle of the screen")
         }
 
+        for mode in [TrackpadTouchMode.trackpad, .directPointer] {
+            let login = SillTouchEngine(mode: mode)
+            _ = login.touchesBegan([sample(0, 350)], viewSize: viewSize, tapsClick: true, now: 1)
+            _ = login.fireHoldTimer()
+            _ = movePair(login, [sample(0, 310)], at: 1.5)
+            expect(login.hasMissingContact(in: [1]), "A lost contact is detected before a new tap")
+            let reset = login.cancelAll(tsMs: 1550)
+            expect(!hasClick(reset.actions) && login.activeFingerCount == 0, "Interrupting a drag only releases")
+            expect(!login.directDragging && !login.holdingDrag, "Resume begins without a held button")
+            _ = login.touchesBegan([sample(1, 350)], viewSize: viewSize, tapsClick: true, now: 2)
+            expect(!login.hasMissingContact(in: [1]), "Fresh touch belongs to this session")
+            for i in 1...12 {
+                let jitter = movePair(login, [sample(1, i % 2 == 0 ? 352 : 348)], at: 2 + Double(i) / 100)
+                expect(jitter.isEmpty, "Small stationary jitter produces no cursor motion or scrolling")
+            }
+            let tap = login.touchesEnded([1], tapsClick: true, tsMs: 2150, now: 2.15)
+            expect(hasClick(tap.actions), "First tap after interrupted drag reaches the guest")
+            let late = login.touchesEnded([0], tapsClick: true, tsMs: 2160, now: 2.16)
+            expect(late.actions.isEmpty, "A late lift cannot click again")
+        }
+        let cursor = SillTouchEngine(mode: .trackpad)
+        _ = cursor.touchesBegan([sample(0, 350)], viewSize: viewSize, tapsClick: true, now: 1)
+        let motion = movePair(cursor, [sample(0, 339)], at: 1.03)
+        let motionEnd = cursor.touchesEnded([0], tapsClick: true, tsMs: 1090, now: 1.09)
+        expect(!ys(motion).isEmpty && !hasClick(motionEnd.actions), "Cursor motion cannot also click")
+        _ = cursor.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 2)
+        _ = movePair(cursor, two(320), at: 2.05)
+        _ = cursor.touchesEnded([1], tapsClick: true, tsMs: 2080, now: 2.08)
+        let fresh = movePair(cursor, [sample(0, 300)], at: 2.14)
+        let tracking = movePair(cursor, [sample(0, 290)], at: 2.15)
+        expect(ys(fresh, phase: 0).count == 1 && ys(tracking).count == 1, "Cursor can resume with one finger still down")
+        let done = cursor.touchesEnded([0], tapsClick: true, tsMs: 2170, now: 2.17)
+        expect(!hasClick(done.actions) && ys(done.actions, phase: 2).count == 1, "Resumed motion ends without clicking")
+
         let zoom = SillTouchEngine(mode: .trackpad)
         _ = zoom.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
         let spread = ys(movePair(zoom, [sample(0, 330), sample(1, 370)], at: 1.02))

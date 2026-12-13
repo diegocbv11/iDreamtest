@@ -124,11 +124,32 @@ void hv_virtio_input_report(HvVirtioInput *d, const HvInputEvent *events, unsign
     hv_machine_wake(d->vio.m);
 }
 
+/* Called while the guest is stopped. A saved button-down may already
+   have reached macOS even when its release is still in the ring. */
+void hv_virtio_input_resume_mouse(HvVirtioInput *d) {
+    if (!d || d->kind != HV_VINPUT_MOUSE) return;
+    pthread_mutex_lock(&d->mu);
+    d->head = d->tail;
+    enqueue(d, (HvInputEvent){HV_EV_KEY, HV_BTN_LEFT, 0});
+    enqueue(d, (HvInputEvent){HV_EV_KEY, HV_BTN_MIDDLE, 0});
+    enqueue(d, (HvInputEvent){HV_EV_SYN, 0, 0});
+    pthread_mutex_unlock(&d->mu);
+}
+
 void hv_virtio_input_poll(HvVirtioInput *d) {
     if (!d) return;
     HvVirtio *v = &d->vio;
-    if (!(v->status & 4) || !v->q[EVENTQ].enabled) return; /* DRIVER_OK */
     if (__atomic_load_n(&d->head, __ATOMIC_RELAXED) == __atomic_load_n(&d->tail, __ATOMIC_ACQUIRE)) return;
+    if (!(v->status & 4) || !v->q[EVENTQ].enabled) {
+        /* Do not replay old mouse presses on the login screen after driver
+           startup. Once ready, a temporary lack of buffers still queues input. */
+        if (d->kind == HV_VINPUT_MOUSE) {
+            pthread_mutex_lock(&d->mu);
+            d->head = d->tail;
+            pthread_mutex_unlock(&d->mu);
+        }
+        return;
+    }
     static HvVirtqElem e;
     int any = 0;
     pthread_mutex_lock(&d->mu);

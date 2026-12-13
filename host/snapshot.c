@@ -749,6 +749,8 @@ int hv_snapshot_restore(const char *path, const char *ident, char *err, size_t e
     free(display);
     if (bad) return fail(err, errlen, "The saved Mac could not be read (%s).", strerror(r.err ? r.err : EINVAL));
     /* The guest's clock goes on as far as the wall clock went since it stopped (see hv_vm_resume_counter). */
+    hv_xhci_resume_pointer(b->usb);
+    hv_virtio_input_resume_mouse(b->mouse);
     m->cntvoff = hv_counter() - hv_vm_resume_counter(h.guest_counter, h.paused_wall_ns);
     for (int i = 0; i < ncpus; i++) {
         HvCpu *c = hv_vm_cpu(i);

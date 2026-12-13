@@ -491,6 +491,21 @@ static int control(HvXhci *x, int slot, const uint8_t setup[8], uint8_t *out, in
         tmp[0] = (uint8_t)x->slots[slot].configured;
         src = tmp, len = 1;
     } else if (type == 0x00 && req == 9) { /* SET_CONFIGURATION */
+        /* Input collected before the guest first claims a pointer should
+           never play back as clicks at login. Keep other devices intact. */
+        if (!x->slots[slot].configured && (value & 0xff)) {
+            pthread_mutex_lock(&x->mu);
+            if (x->slots[slot].dev == 1) {
+                x->tp_rhead = x->tp_rtail;
+                memset(x->tp_fingers, 0, sizeof x->tp_fingers);
+                x->tp_button = 0;
+                x->tp_ts = 0;
+            } else if (x->slots[slot].dev == 2) {
+                x->abs_head = x->abs_tail;
+                x->abs_state[1] = 0;
+            }
+            pthread_mutex_unlock(&x->mu);
+        }
         x->slots[slot].configured = value & 0xff;
         return 0;
     } else if (type == 0x81 && req == 10) { /* GET_INTERFACE */
@@ -1374,6 +1389,16 @@ void hv_xhci_touch(HvXhci *x, int id, int phase, int px, int py, uint32_t ts_ms)
     if (!x || id < 1 || id > 15) return;
     pthread_mutex_lock(&x->mu);
     if (phase == 0) {
+        /* A view can be replaced without a final UIKit lift. Never leave
+           two live contacts with the same HID ID. */
+        for (int i = 0; i < HV_TP_FINGERS; i++) {
+            struct HvTpFinger *old = &x->tp_fingers[i];
+            if (old->in && old->id == id) {
+                old->state = 7;
+                tp_queue(x, ts_ms);
+                old->in = 0;
+            }
+        }
         struct HvTpFinger *f = tp_new_finger(x);
         if (f) {
             f->in = 1;
@@ -1432,7 +1457,13 @@ static void abs_enqueue(HvXhci *x, const uint8_t report[5]) {
     uint32_t tail = x->abs_tail;
     if (report[0] == 1 && tail != x->abs_head) {
         uint8_t *prev = x->abs_reports[(tail - 1) % HV_XHCI_REPORTS];
-        if (prev[0] == 1 && prev[1] == report[1]) {
+        /* Keep the coordinates of a queued button transition. In particular
+           the next hover must not move the preceding release to another app.
+           The preceding ring entry is available even after guest consumption,
+           except at capacity, where preserving the edge takes priority. */
+        const uint8_t *before = x->abs_reports[(tail - 2) % HV_XHCI_REPORTS];
+        int edge = before[0] == 1 ? before[1] != prev[1] : before[0] == 2 || prev[1] != 0;
+        if (prev[0] == 1 && prev[1] == report[1] && !edge) {
             memcpy(prev, report, 5);
             memcpy(x->abs_state, report, 5);
             return;
@@ -1477,6 +1508,43 @@ void hv_xhci_absolute_cancel(HvXhci *x) {
     }
     pthread_mutex_unlock(&x->mu);
     if (woke && x->m) hv_machine_wake(x->m);
+}
+
+void hv_xhci_resume_pointer(HvXhci *x) {
+    if (!x) return;
+    pthread_mutex_lock(&x->mu);
+    /* Right-click uses the USB right-Control modifier. The physical
+       gesture is over even when its release missed the pause boundary. */
+    for (uint32_t i = x->rhead; i != x->rtail; i++)
+        x->reports[i % HV_XHCI_REPORTS][0] &= ~0x10;
+    if (x->state[0] & 0x10) {
+        x->state[0] &= ~0x10;
+        if (x->rhead == x->rtail) {
+            memcpy(x->reports[x->rtail % HV_XHCI_REPORTS], x->state, 8);
+            x->rtail++;
+        }
+    }
+    /* A saved host clock may be ahead of this boot. Rebase before the
+       first live touch and send a neutral frame for any interrupted drag. */
+    int active = x->tp_button || x->tp_rhead != x->tp_rtail;
+    for (int i = 0; i < HV_TP_FINGERS; i++) active |= !!x->tp_fingers[i].in;
+    x->tp_rhead = x->tp_rtail;
+    x->tp_button = 0;
+    x->tp_ts = 0;
+    memset(x->tp_fingers, 0, sizeof x->tp_fingers);
+    if (active) tp_queue(x, 1);
+
+    /* A pending up may be the only release for a down already delivered.
+       Send only the neutral state, never replay a saved press or scroll. */
+    int release = x->abs_state[1] != 0;
+    for (uint32_t i = x->abs_head; i != x->abs_tail; i++)
+        if (x->abs_reports[i % HV_XHCI_REPORTS][0] == 1) release = 1;
+    x->abs_head = x->abs_tail;
+    if (release) {
+        uint8_t up[5] = {1, 0, x->abs_state[2], x->abs_state[3], x->abs_state[4]};
+        abs_enqueue(x, up);
+    }
+    pthread_mutex_unlock(&x->mu);
 }
 
 void hv_xhci_scroll(HvXhci *x, int dx, int dy) {

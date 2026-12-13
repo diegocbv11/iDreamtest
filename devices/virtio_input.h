@@ -44,5 +44,6 @@ void hv_virtio_input_send(HvVirtioInput *d, uint16_t type, uint16_t code, int32_
 void hv_virtio_input_report(HvVirtioInput *d, const HvInputEvent *events, unsigned count);
 /* CPU thread: hand queued events to the guest's buffers. */
 void hv_virtio_input_poll(HvVirtioInput *d);
+void hv_virtio_input_resume_mouse(HvVirtioInput *d);
 
 #endif

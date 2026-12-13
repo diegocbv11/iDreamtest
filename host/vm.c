@@ -579,7 +579,7 @@ int hv_vm_pause(void) {
     }
     pause_state = 1;
     pthread_mutex_unlock(&pause_mu);
-    atomic_store(&input_stopping, 1);
+    stop_pointer(); /* finish queued button work before saving device state */
     hv_machine_halt(&m, HV_HALT_SAVE);
     pthread_mutex_lock(&pause_mu);
     while (pause_state == 1) pthread_cond_wait(&pause_cv, &pause_mu);
@@ -604,6 +604,8 @@ int hv_vm_continue(void) {
         pthread_join(primary_thread, NULL);
         primary_started = 0;
     }
+    hv_xhci_resume_pointer(board.usb);
+    hv_virtio_input_resume_mouse(board.mouse);
     m.cntvoff = hv_counter() - hv_vm_resume_counter(paused_counter, paused_wall_ns);
     for (int i = 0; i < ncpus; i++) {
         cpus[i].cntvoff = m.cntvoff;
@@ -816,7 +818,6 @@ void hv_vm_mouse_button(int button, int down) {
     dispatch_async_f(pointer_queue(), (void *)(intptr_t)(button << 1 | !!down), button_now);
 }
 
-void hv_xhci_scroll(HvXhci *x, int dx, int dy);
 
 void hv_vm_mouse_wheel(int dy) { hv_vm_mouse_scroll(0, dy); }
 void hv_vm_mouse_hwheel(int dx) { hv_vm_mouse_scroll(dx, 0); }

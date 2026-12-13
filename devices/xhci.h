@@ -124,6 +124,9 @@ void hv_xhci_touch_button(HvXhci *x, int down);
 /* Any thread: absolute USB HID pointer (0..32767 x 0..32767, button bitmask). */
 int hv_xhci_absolute(HvXhci *x, int px, int py, unsigned buttons);
 void hv_xhci_absolute_cancel(HvXhci *x);
+/* Guest stopped. Drop host gestures while preserving the USB configuration. */
+void hv_xhci_resume_pointer(HvXhci *x);
+void hv_xhci_scroll(HvXhci *x, int dx, int dy);
 /* CPU thread: hand waiting reports to the guest. */
 void hv_xhci_poll(HvXhci *x);
 

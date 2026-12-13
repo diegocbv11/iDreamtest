@@ -11,6 +11,7 @@ struct Trackpad: UIViewRepresentable {
     /// Four fingers tapped or held together: the session toggles its floating controls.
     static let revealTap = Notification.Name("henge.trackpad.revealTap")
 
+    var acceptsInput = true
     var touchMode: TrackpadTouchMode = .trackpad
     var screenRect: CGRect = .zero
     var pointerSpeed: Double = 1.0
@@ -30,6 +31,8 @@ struct Trackpad: UIViewRepresentable {
     }
 
     private func applyConfig(to view: Surface) {
+        if view.isUserInteractionEnabled && !acceptsInput { view.resetInput() }
+        view.isUserInteractionEnabled = acceptsInput
         view.screenRect = screenRect
         view.pointerSpeed = pointerSpeed
         view.scrollSpeed = scrollSpeed
@@ -72,7 +75,20 @@ struct Trackpad: UIViewRepresentable {
 
         required init?(coder: NSCoder) { fatalError("made in code") }
 
+        override func willMove(toWindow newWindow: UIWindow?) {
+            if newWindow == nil { resetInput() }
+            super.willMove(toWindow: newWindow)
+        }
+
+        func resetInput() {
+            cancelHold()
+            cancelFourFingerHold()
+            flushPendingClickRelease()
+            execute(engine.cancelAll(tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime)).actions)
+        }
+
         func setTouchMode(_ mode: TrackpadTouchMode) {
+            if engine.mode != mode { flushPendingClickRelease() }
             let result = engine.switchMode(to: mode, tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime))
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
@@ -94,6 +110,14 @@ struct Trackpad: UIViewRepresentable {
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             let samples = makeSamples(touches)
             guard !samples.isEmpty else { return }
+            if engine.activeFingerCount > 0, let all = event?.touches(for: self) {
+                // A missing end callback must not turn a new tap into a
+                // multi-finger gesture. Count only continuing contacts.
+                let live = all.filter { !touches.contains($0) && $0.phase != .ended && $0.phase != .cancelled }
+                if engine.hasMissingContact(in: Set(live.map { ObjectIdentifier($0).hashValue })) {
+                    resetInput()
+                }
+            }
             flushPendingClickRelease()
             if engine.activeFingerCount == 0 {
                 lightBuzz.prepare()
@@ -104,7 +128,7 @@ struct Trackpad: UIViewRepresentable {
                 viewSize: bounds.size,
                 screenRect: screenRect,
                 tapsClick: tapsClick,
-                now: ProcessInfo.processInfo.systemUptime
+                now: samples.map(\.timestamp).min() ?? ProcessInfo.processInfo.systemUptime
             )
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
@@ -138,10 +162,7 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-            cancelHold()
-            cancelFourFingerHold()
-            flushPendingClickRelease()
-            execute(engine.cancelAll(tsMs: SillTouchEngine.ms(ProcessInfo.processInfo.systemUptime)).actions)
+            resetInput()
         }
 
         private func endTouches(_ touches: Set<UITouch>) {
@@ -150,13 +171,13 @@ struct Trackpad: UIViewRepresentable {
                 return ObjectIdentifier(touch).hashValue
             }
             guard !tokens.isEmpty else { return }
-            let tsMs = SillTouchEngine.ms(touches.map(\.timestamp).max() ?? ProcessInfo.processInfo.systemUptime)
+            let time = touches.map(\.timestamp).max() ?? ProcessInfo.processInfo.systemUptime
             let result = engine.touchesEnded(
                 tokens,
                 finalSamples: makeSamples(touches),
                 tapsClick: tapsClick,
-                tsMs: tsMs,
-                now: ProcessInfo.processInfo.systemUptime
+                tsMs: SillTouchEngine.ms(time),
+                now: time
             )
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
@@ -301,6 +322,9 @@ struct MouseButton: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(down ? Desk.raised : Color.clear)
             .contentShape(Rectangle())
+            .onDisappear {
+                if down { down = false; henge_vm_mouse_button(button, 0) }
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in

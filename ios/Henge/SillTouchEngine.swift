@@ -51,9 +51,8 @@ final class SillTouchEngine {
     static let tapMaxDuration: TimeInterval = 0.36
     static let doubleTapMaxInterval: TimeInterval = 0.40
     static let doubleTapRadius: CGFloat = 32.0
-    static let oneFingerTapTravel: CGFloat = 14.0
+    static let oneFingerTapTravel: CGFloat = 10.0
     static let twoFingerTapTravel: CGFloat = 20.0
-    static let oneFingerHidEngageSlop: CGFloat = 8.0
     static let twoFingerHidEngageSlop: CGFloat = 10.0
     static let fourFingerMaxDuration: TimeInterval = 0.75
     static let fourFingerMaxTravel: CGFloat = 64.0
@@ -202,6 +201,12 @@ final class SillTouchEngine {
 
     private var pair: TwoFingerMotion?
     private var pairMoved = false
+    private var trailingPoint: CGPoint?
+    private var trailingSince: TimeInterval = 0
+
+    func hasMissingContact(in live: Set<Int>) -> Bool {
+        fingers.contains { !live.contains($0.token) }
+    }
 
     private static func sensorScale(_ size: CGSize) -> CGFloat {
         min(CGFloat(sensorW) / max(size.width, 1), CGFloat(sensorH) / max(size.height, 1))
@@ -322,6 +327,7 @@ final class SillTouchEngine {
         }
         if fingers.count == 2 && !uniqueNew.isEmpty && !threeFingerTracking && !fourFingerSuppressed {
             let start = uniqueNew.map(\.timestamp).max() ?? now
+            trailingPoint = nil
             pair = TwoFingerMotion(fingers[0].lastPoint, fingers[1].lastPoint, time: start)
             if mode == .trackpad && trackpadHidEngaged {
                 // A new contact can replace one that lifted during a scroll.
@@ -437,7 +443,13 @@ final class SillTouchEngine {
             let dx = sample.location.x - previous.x
             let dy = sample.location.y - previous.y
             fingers[idx].lastPoint = sample.location
-            travelled += hypot(dx, dy)
+            if mostFingers == 1 {
+                // Stationary finger jitter must not accumulate into a drag.
+                let origin = fingers[idx].initialPoint
+                travelled = max(travelled, hypot(sample.location.x - origin.x, sample.location.y - origin.y))
+            } else {
+                travelled += hypot(dx, dy)
+            }
             moveDxSum += dx
             moveDySum += dy
             matchedCount += 1
@@ -450,8 +462,32 @@ final class SillTouchEngine {
         }
 
         if mostFingers == 2 {
-            // Once either finger lifts, ignore the trailing contact until
-            // another finger joins it or the entire gesture ends.
+            // Ignore the lift packet, then allow deliberate single-finger
+            // motion again without replaying the scroll or generating a tap.
+            if mode == .trackpad, fingers.count == 1, matchedCount > 0, let anchor = trailingPoint {
+                let current = fingers[0].lastPoint
+                if !fingers[0].hidDown {
+                    if frameTimestamp - trailingSince < 0.035 {
+                        trailingPoint = current
+                        return ([], true, false)
+                    }
+                    guard hypot(current.x - anchor.x, current.y - anchor.y) >= Self.oneFingerTapTravel else {
+                        return ([], true, false)
+                    }
+                    pairMoved = true
+                    trackpadHidEngaged = true
+                    let pt = Self.sensorPoint(location: current, in: viewSize)
+                    fingers[0].hidDown = true
+                    fingers[0].lastSensor = pt
+                    actions.append(.hidTouch(id: fingers[0].id, phase: 0, x: pt.x, y: pt.y, tsMs: tsMs))
+                } else {
+                    let pt = Self.sensorPoint(location: current, in: viewSize)
+                    fingers[0].lastSensor = pt
+                    actions.append(.hidTouch(id: fingers[0].id, phase: 1, x: pt.x, y: pt.y, tsMs: tsMs))
+                    actions.append(.hidTouchFrame(tsMs: tsMs))
+                }
+                return (actions, true, false)
+            }
             guard fingers.count == 2, matchedCount > 0, pair != nil else { return ([], true, false) }
             let speed = mode == .directPointer ? Self.wheelSpeed(scrollSpeed) : 1
             let delta = pair?.move(fingers[0].lastPoint, fingers[1].lastPoint, at: frameTimestamp,
@@ -486,7 +522,7 @@ final class SillTouchEngine {
         }
 
         if mode == .trackpad {
-            if !trackpadHidEngaged && !threeFingerTracking && !holdingDrag && travelled >= Self.oneFingerHidEngageSlop {
+            if !trackpadHidEngaged && !threeFingerTracking && !holdingDrag && travelled >= Self.oneFingerTapTravel {
                 trackpadHidEngaged = true
                 for idx in fingers.indices where !fingers[idx].hidDown {
                     fingers[idx].hidDown = true
@@ -629,7 +665,11 @@ final class SillTouchEngine {
             guard let finger = fingers.first(where: { $0.token == sample.token }) else { continue }
             // Count only a genuine missed swipe, not normal finger lift jitter.
             let distance = hypot(sample.location.x - finger.lastPoint.x, sample.location.y - finger.lastPoint.y)
-            if distance >= 24 || (mostFingers == 2 && distance >= Self.twoFingerHidEngageSlop / 2) {
+            if mostFingers == 1 {
+                let dx = sample.location.x - finger.initialPoint.x
+                let dy = sample.location.y - finger.initialPoint.y
+                travelled = max(travelled, hypot(dx, dy))
+            } else if distance >= 24 || (mostFingers == 2 && distance >= Self.twoFingerHidEngageSlop / 2) {
                 travelled += distance
             }
         }
@@ -641,6 +681,8 @@ final class SillTouchEngine {
             liftActiveHidContacts(tsMs: tsMs, actions: &actions)
             finishSyntheticScroll(tsMs: tsMs, actions: &actions)
             trackpadHidEngaged = false
+            trailingSince = now
+            trailingPoint = fingers.first(where: { !tokenSet.contains($0.token) })?.lastPoint
             pair = nil
         }
         var lifted = false
@@ -799,6 +841,7 @@ final class SillTouchEngine {
         scrollRemainder = .zero
         pair = nil
         pairMoved = false
+        trailingPoint = nil
         lastScrollTime = nil
         gestureStart = now
         travelled = 0

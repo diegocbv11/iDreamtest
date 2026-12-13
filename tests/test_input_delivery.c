@@ -204,23 +204,80 @@ static void absolute_pointer_reports(void) {
     assert(hv_xhci_absolute(&x, 1500, 2500, 1));
     assert(hv_xhci_absolute(&x, 1600, 2600, 1));
     assert(hv_xhci_absolute(&x, 1600, 2600, 0));
-    assert(x.abs_tail == 3);
-
-    /* Cancel clears any held button cleanly. */
+    assert(x.abs_tail == 4);
+    /* A new hover while the guest is busy must not move the old release. */
+    assert(hv_xhci_absolute(&x, 24000, 30000, 0));
+    assert(hv_xhci_absolute(&x, 25000, 31000, 0));
+    assert(x.abs_tail == 5);
     assert(hv_xhci_absolute(&x, 2000, 3000, 1));
-    assert(x.abs_state[0] == 1);
+    assert(x.abs_state[0] == 1 && x.abs_state[1] == 1);
     hv_xhci_absolute_cancel(&x);
-    assert(x.abs_state[0] == 0 && x.abs_tail == 5);
+    assert(x.abs_state[0] == 1 && !x.abs_state[1] && x.abs_tail == 7);
 
-    drain(&x, 2, 5, 8);
+    drain(&x, 2, 7, 8);
     assert(x.abs_head == x.abs_tail);
     const uint8_t *out = (const uint8_t *)guest + 0x2000;
-    uint16_t rx = (uint16_t)(out[1] | (out[2] << 8));
-    uint16_t ry = (uint16_t)(out[3] | (out[4] << 8));
-    assert(out[0] == 0 && rx == 1500 && ry == 2500);
-    assert(out[8] == 1 && (uint16_t)(out[9] | (out[10] << 8)) == 1600);
-    assert(out[4 * 8] == 0);
+    /* Report 1 carries buttons followed by two little-endian 12-bit axes. */
+    const int coords[][3] = {{0,1500,2500},{1,1500,2500},{1,1600,2600},{0,1600,2600},
+                             {0,25000,31000},{1,2000,3000},{0,2000,3000}};
+    for (int i = 0; i < 7; i++) {
+        const uint8_t *r = out + 8*i;
+        assert(r[0] == 1 && r[1] == coords[i][0]);
+        assert((r[2] | ((r[3] & 15) << 8)) == (coords[i][1] >> 3));
+        assert(((r[3] >> 4) | (r[4] << 4)) == (coords[i][2] >> 3));
+    }
     pthread_mutex_destroy(&x.mu);
+}
+
+static void resume_input(void) {
+    HvXhci x = {.m = &machine};
+    pthread_mutex_init(&x.mu, NULL);
+    HvVirtioInput m = {.kind = HV_VINPUT_MOUSE};
+    m.vio.m = &machine;
+    pthread_mutex_init(&m.mu, NULL);
+    hv_virtio_input_send(&m, HV_EV_KEY, HV_BTN_LEFT, 1);
+    hv_virtio_input_poll(&m);
+    assert(m.head == m.tail && !m.delivered);
+    m.vio.status = 4;
+    m.vio.q[0].enabled = 1;
+    hv_virtio_input_send(&m, HV_EV_KEY, HV_BTN_LEFT, 1);
+    hv_virtio_input_poll(&m);
+    assert(m.tail - m.head == 1); /* Ready but temporarily out of buffers. */
+    for (int i = 0; i < 100; ++i) {
+        hv_xhci_key(&x, 0xe4, 1);
+        hv_xhci_touch(&x, 1, 0, 300, 600, 4000000);
+        hv_xhci_touch(&x, 2, 0, 500, 600, 4000001);
+        hv_xhci_touch_button(&x, 1);
+        hv_xhci_absolute(&x, 2300, 1700, 1);
+        if (i & 1) hv_xhci_absolute_cancel(&x);
+        hv_xhci_scroll(&x, 0, 60);
+        hv_virtio_input_send(&m, HV_EV_KEY, HV_BTN_LEFT, 1);
+        hv_virtio_input_resume_mouse(&m);
+        assert(m.tail - m.head == 3);
+        assert(m.ring[m.head % HV_VINPUT_RING].code == HV_BTN_LEFT);
+        for (uint32_t k = m.head; k != m.tail; k++) assert(!m.ring[k % HV_VINPUT_RING].value);
+        hv_xhci_resume_pointer(&x);
+        assert(!x.tp_button && !x.abs_state[1] && !x.state[0]);
+        assert(x.tp_rtail - x.tp_rhead == 1 && x.abs_tail - x.abs_head == 1);
+        const uint8_t *out = (const uint8_t *)guest + 0x2000;
+        drain(&x, 0, 2, 8);
+        assert(out[0] == 0);
+        drain(&x, 1, 2, 64);
+        assert(out[0] == 2 && out[1] == 0 && out[7] == 2);
+        drain(&x, 2, 2, 8);
+        assert(out[0] == 1 && !out[1]);
+        hv_xhci_touch(&x, 1, 0, 100, 200, 200);
+        hv_xhci_touch(&x, 1, 0, 200, 300, 210);
+        hv_xhci_touch(&x, 1, 1, 250, 300, 220);
+        hv_xhci_touch_frame(&x, 220);
+        hv_xhci_touch(&x, 1, 2, 0, 0, 230);
+        drain(&x, 1, 6, 64);
+        assert(sample_ms(out + 3*64) == 220 && sample_x(out + 3*64 + 12) == 250);
+        assert(out[5*64+7] == 2 && x.tp_rhead == x.tp_rtail);
+    }
+    pthread_mutex_destroy(&m.mu);
+    pthread_mutex_destroy(&x.mu);
+    puts("input resume: 100 cycles with interrupted clicks, scrolls and repeated contact IDs passed");
 }
 
 int main(void) {
@@ -231,6 +288,7 @@ int main(void) {
     stalled_input();
     saved_input_validation();
     absolute_pointer_reports();
+    resume_input();
     hv_machine_free(&machine);
     puts("input delivery: identical mouse events, 3 -> 1 wakes; two-finger movement: one wake, all seven USB reports delivered");
     return 0;

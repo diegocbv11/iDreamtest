@@ -172,6 +172,7 @@ struct SessionView: View {
                     .clipped()
                 if state != 2 {
                     Trackpad(
+                        acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
                         touchMode: touchMode,
                         screenRect: layout.screen.offsetBy(dx: -layout.touch.minX, dy: -layout.touch.minY),
                         pointerSpeed: mouseSpeed,
@@ -509,6 +510,7 @@ struct SessionView: View {
         return VStack(spacing: 0) {
             ZStack {
                 Trackpad(
+                    acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
                     touchMode: touchMode,
                     pointerSpeed: mouseSpeed,
                     scrollSpeed: scrollSpeed,
