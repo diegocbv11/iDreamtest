@@ -48,6 +48,7 @@ targets:
         buildPhase: resources
       # The messages the app and its JIT helper exchange.
       - path: HengeJITHelper/HengeJITMessages.swift
+      - path: HengeJITHelper/RSDPortResolver.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HENGE_BUNDLE_IDENTIFIER)
@@ -194,6 +195,6 @@ targets:
           - "$(inherited)"
           - "@executable_path/../../Frameworks"
     dependencies:
-      # StikJIT 1.9.0 (MPL-2.0, with idevice under MIT), unmodified; embedded by the app's Embed StikJIT.
+      # StikJIT 1.9.0 (MPL-2.0, with idevice under MIT), scoped LocalDevVPN build; embedded by the app's Embed StikJIT.
       - framework: deps/StikJIT.xcframework
         embed: false

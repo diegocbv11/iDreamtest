@@ -2,7 +2,37 @@ import Foundation
 
 @main
 struct JITAdviceTests {
-    static func main() {
+    static func main() throws {
+        for enabled in [true, false] {
+            for wifi in [true, false] {
+                for wired in [true, false] {
+                    let actual = JITRoute.useTunnel(enabled: enabled, wifi: wifi, wired: wired)
+                    precondition(actual == (enabled && !(wifi || wired)))
+                }
+            }
+        }
+        precondition(JITRoute.matches(name: "utun3", address: 0x0a070101))
+        precondition(JITRoute.matches(name: "utun0", address: 0x0a070000))
+        precondition(!JITRoute.matches(name: "utun3", address: 0x0a070001))
+        precondition(!JITRoute.matches(name: "utun3", address: 0x0a080101))
+        precondition(!JITRoute.matches(name: "pdp_ip0", address: 0x0a070101))
+        precondition(!JITRoute.matches(name: "en0", address: 0x0a070101))
+        precondition(JITRoute.select([15]) == 15)
+        precondition(JITRoute.select([0]) == nil && JITRoute.select([]) == nil)
+        precondition(JITRoute.select([1, 2]) == nil)
+        let setup = HengeJITRequest.prepare(pairingData: Data(), rsdPort: 51221)
+        let enable = HengeJITRequest.enable(targetPID: 1, pairingData: Data(), scriptBase64: "", rsdPort: 51221)
+        for var request in [setup, enable] {
+            precondition(!request.useLocalTunnel)
+            request.useLocalTunnel = true
+            let data = try JSONEncoder().encode(request)
+            let result = try JSONDecoder().decode(HengeJITRequest.self, from: data)
+            precondition(result.useLocalTunnel && result.rsdPort == 51221)
+        }
+        precondition(!HengeJITRequest.resetDDI.useLocalTunnel)
+        for message in ["TLS tunnel: Operation Timeout", "LocalDevVPN interface unavailable", "os error 61"] {
+            precondition(JITConnectionProblem(helperMessage: message) == .unreachable)
+        }
         // Situation: Wi-Fi.
         let onWiFi = NetworkPathSnapshot(isSatisfied: true, usesWiFi: true, usesCellular: false, usesWired: false)
         precondition(NetworkSituation(onWiFi) == .wifi)
@@ -28,7 +58,7 @@ struct JITAdviceTests {
         let cellular = JITNetworkAdvice.advice(forHelperMessage: timeout, situation: .cellularOnly)
         precondition(cellular != nil)
         let text = cellular?.message ?? ""
-        for phrase in ["LocalDevVPN", "行動網路", "行動數據", "控制中心", "Wi-Fi", "熱點", "Tailscale"] {
+        for phrase in ["LocalDevVPN", "Local Network", "Check Environment", "Wi-Fi"] {
             precondition(text.contains(phrase), "cellular advice should mention \(phrase)")
         }
         precondition(!text.contains("!"))
@@ -36,15 +66,15 @@ struct JITAdviceTests {
 
         // Advice: on Wi-Fi the same timeout still means LocalDevVPN is off.
         let wifiAdvice = JITNetworkAdvice.advice(forHelperMessage: timeout, situation: .wifi)
-        precondition(wifiAdvice?.message == "Henge 無法連線到此裝置。請先開啟 LocalDevVPN 後再試一次。")
+        precondition(wifiAdvice?.message == "iDream could not connect to this device. Turn on LocalDevVPN first and try again.")
         precondition(wifiAdvice?.actions == [.connectLocalDevVPN])
 
         // Advice: a pairing error keeps the pairing advice on every network.
         let reset = "Connection reset by peer while talking to the device"
         for situation in [NetworkSituation.wifi, .cellularOnly, .offline, .wired] {
             let pairing = JITNetworkAdvice.advice(forHelperMessage: reset, situation: situation)
-            precondition(pairing?.message.contains("重新配對") == true, "pairing advice on \(situation)")
-            precondition(pairing?.message.contains("行動數據") == false)
+            precondition(pairing?.message.contains("Pair again") == true, "pairing advice on \(situation)")
+            precondition(pairing?.message.contains("Cellular Data") == false)
             precondition(pairing?.actions == [.pairAgain, .connectLocalDevVPN])
         }
 
@@ -77,8 +107,8 @@ struct JITAdviceTests {
 
         // Retry: what the screen says while it waits.
         let retrying = JITRetryPolicy.statusText(nextAttempt: 2)
-        precondition(retrying.hasPrefix("正透過") && retrying.contains("2/3") && !retrying.contains("!"))
-        precondition(JITRetryPolicy.statusText(nextAttempt: 3).contains("3/3"))
+        precondition(retrying.hasPrefix("Retrying via LocalDevVPN") && retrying.contains("2 of 3") && !retrying.contains("!"))
+        precondition(JITRetryPolicy.statusText(nextAttempt: 3).contains("3 of 3"))
         print("JIT advice: all checks passed")
     }
 }

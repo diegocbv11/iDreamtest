@@ -236,3 +236,31 @@ struct CardButtonStyle: ButtonStyle {
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
+
+/// Shared by the library, installer and setup. The coordinator stays busy
+/// through discovery, network retries and the helper's attach operation.
+struct EnableJITButton: View {
+    let busy: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if busy {
+                    ProgressView().progressViewStyle(.circular).tint(.white)
+                        .accessibilityHidden(true)
+                }
+                Text(L10n.text(busy ? "Enabling JIT…" : "Enable JIT"))
+                    .font(.system(size: 19, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 58)
+            .background(busy ? Color(white: 0.39) : Desk.accent, in: Capsule())
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: busy)
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+    }
+}

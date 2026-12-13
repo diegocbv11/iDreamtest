@@ -20,7 +20,26 @@ private enum HengeJITWork {
         /// Appended to the reply so Henge's log shows how the port was chosen.
         var portNote = ""
         var needsScan = false
-        if let rsdPort = request.rsdPort {
+        let scoped = request.useLocalTunnel && request.operation != .resetDDI
+        if scoped {
+            // LocalDevVPN may still be bringing the interface up on return
+            // from its app. Wait on this serial worker, never on the UI.
+            var index = JITRoute.tunnelIndex
+            for _ in 0..<12 {
+                if index != nil { break }
+                Thread.sleep(forTimeInterval: 0.2)
+                index = JITRoute.tunnelIndex
+            }
+            guard let index else {
+                return .init(success: false, message: "LocalDevVPN interface unavailable. Connect LocalDevVPN on this iPhone and retry.", txmPresent: nil)
+            }
+            configuration.localDeviceInterface = index
+            // Without a local advertisement only reuse a previously verified
+            // port or the SDK default. Never enumerate ports on cellular.
+            let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: lastPortKey))
+            configuration.rsdPort = request.rsdPort ?? saved.flatMap { $0 == 0 ? nil : $0 } ?? configuration.rsdPort
+            portNote = " [LocalDevVPN, \(request.rsdPort != nil ? "local service" : saved != nil ? "last working port" : "default port")]"
+        } else if let rsdPort = request.rsdPort {
             configuration.rsdPort = rsdPort
         } else if request.operation != .resetDDI {
             // Henge found no advertised port. StikJIT's 49152 is closed when the device picked another at boot.
@@ -61,10 +80,12 @@ private enum HengeJITWork {
                     progress: { NSLog("[HengeJIT] prepare: %@", String(describing: $0)) })
                 switch readiness {
                 case .ready(let security):
+                    UserDefaults.standard.set(Int(configuration.rsdPort), forKey: lastPortKey)
                     return .init(success: true,
                                  message: "LocalDevVPN is connected and Developer Disk Image (DDI) is ready." + portNote,
                                  txmPresent: security.isTXMPresent)
                 case .unreachable(let reason), .preparationFailed(let reason):
+                    if scoped && request.rsdPort == nil { UserDefaults.standard.removeObject(forKey: lastPortKey) }
                     return .init(success: false, message: reason + portNote, txmPresent: StikJIT.isTXMPresent)
                 @unknown default:
                     return .init(success: false, message: "StikJIT returned an unknown preparation state.",
@@ -86,12 +107,14 @@ private enum HengeJITWork {
                     forceScript: true,
                     preparationProgress: { NSLog("[HengeJIT] prepare: %@", String(describing: $0)) },
                     progress: { NSLog("[HengeJIT] %@", $0) })
+                UserDefaults.standard.set(Int(configuration.rsdPort), forKey: lastPortKey)
                 return .init(success: true, message: "iDream detached cleanly from its built-in JIT helper." + portNote,
                              txmPresent: StikJIT.isTXMPresent)
             case .resetDDI:
                 preconditionFailure("Handled above")
             }
         } catch {
+            if scoped && request.rsdPort == nil { UserDefaults.standard.removeObject(forKey: lastPortKey) }
             return .init(success: false, message: error.localizedDescription + portNote,
                          txmPresent: StikJIT.isTXMPresent)
         }

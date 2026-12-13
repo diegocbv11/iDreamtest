@@ -1,0 +1,45 @@
+--- a/Sources/StikJIT.swift
++++ b/Sources/StikJIT.swift
+@@ -67,4 +67,7 @@
+         public var rsdPort: UInt16
+
++        /// iDream: only for the paired device via LocalDevVPN. Zero uses normal routing.
++        public var localDeviceInterface: UInt32 = 0
++
+         public var connectionTimeout: TimeInterval
+
+@@ -133,5 +136,9 @@
+                                      progress: @escaping (PreparationStage) -> Void = { _ in }) -> JITReadiness {
+         progress(.checkingReachability)
+-        if let reason = EndpointProbe.failureReason(address: configuration.deviceAddress,
++        // A generic NWConnection probe would use the default network. On an
++        // explicitly scoped route, the real DDI connection is the reachability
++        // check and has its own socket timeout.
++        if configuration.localDeviceInterface == 0,
++           let reason = EndpointProbe.failureReason(address: configuration.deviceAddress,
+                                                     port: configuration.rsdPort,
+                                                     timeout: configuration.connectionTimeout) {
+--- a/Sources/DDISession.swift
++++ b/Sources/DDISession.swift
+@@ -216,7 +216,7 @@
+                 withUnsafePointer(to: &address) { pointer in
+                     pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+-                        tunnel_create_rppairing(
++                        tunnel_create_rppairing_on_interface(
+                             sa, socklen_t(MemoryLayout<sockaddr_in>.stride),
+-                            hostname, pairing, nil, nil,
++                            hostname, pairing, configuration.localDeviceInterface, nil, nil,
+                             &tunnel.adapter, &tunnel.handshake)
+                     }
+--- a/Sources/JITSession.swift
++++ b/Sources/JITSession.swift
+@@ -90,7 +90,7 @@
+                 withUnsafePointer(to: &address) { pointer in
+                     pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+-                        tunnel_create_rppairing(
++                        tunnel_create_rppairing_on_interface(
+                             sa, socklen_t(MemoryLayout<sockaddr_in>.stride),
+-                            hostname, pairing, nil, nil,
++                            hostname, pairing, configuration.localDeviceInterface, nil, nil,
+                             &tunnel.adapter, &tunnel.handshake)
+                     }

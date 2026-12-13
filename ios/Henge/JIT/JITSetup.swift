@@ -322,16 +322,38 @@ final class JITCoordinator: ObservableObject {
         error = nil
     }
 
+    /// Only the paired-device connections are scoped. Internet downloads
+    /// and the guest network continue using the iOS default route.
+    private func resolveRoute(_ completion: @escaping @MainActor (UInt16?, Bool) -> Void) {
+        let path = pathMonitor.currentPath
+        let enabled = UserDefaults.standard.object(forKey: JITRoute.preferenceKey) as? Bool ?? true
+        let scoped = !Device.isPad && JITRoute.useTunnel(enabled: enabled,
+            wifi: path.usesInterfaceType(.wifi), wired: path.usesInterfaceType(.wiredEthernet))
+        if scoped { status = "Checking the LocalDevVPN tunnel…" }
+        Task { @MainActor in
+            // DNS-SD callbacks run on their own queue, never on this waiter.
+            // Discover afresh on retries: ports can change across device boots.
+            let port = await Task.detached(priority: .userInitiated) {
+                RSDPortResolver.resolve(timeout: 1.5, localOnly: true).port
+            }.value
+            log("paired helper: route=\(scoped ? "LocalDevVPN" : "automatic"), local service=\(port != nil)")
+            completion(port, scoped)
+        }
+    }
+
     /// Check LocalDevVPN and the Developer Disk Image, mounting it when needed. `attempt` counts tries; see JITRetryPolicy.
     func prepareBuiltIn(attempt: Int = 1) {
-        guard let pairing = builtInPairing() else { return }
+        guard attempt > 1 || !busy else { return }
+        guard let pairing = builtInPairing() else { busy = false; status = nil; return }
         busy = true
         error = nil
         connectionProblem = nil
         advice = nil
         if attempt == 1 { status = "Checking LocalDevVPN and Developer Disk Image…" }
-        RemotePairingPortDiscovery.resolve { port in
-            HengeBuiltInJIT.send(.prepare(pairingData: pairing, rsdPort: port)) { [weak self] result in
+        resolveRoute { port, scoped in
+            var request = HengeJITRequest.prepare(pairingData: pairing, rsdPort: port)
+            request.useLocalTunnel = scoped
+            HengeBuiltInJIT.send(request) { [weak self] result in
                 guard let self else { return }
                 switch result {
                 case .success(let response):
@@ -356,8 +378,11 @@ final class JITCoordinator: ObservableObject {
     }
 
     func enableBuiltIn(attempt: Int = 1) {
-        guard let pairing = builtInPairing() else { return }
+        guard attempt > 1 || !busy else { return }
+        guard let pairing = builtInPairing() else { busy = false; status = nil; return }
         guard let script = JITBootstrap.scriptBase64 else {
+            busy = false
+            status = nil
             error = "This installation is missing the iDream JIT script. Please reinstall iDream."
             return
         }
@@ -389,11 +414,13 @@ final class JITCoordinator: ObservableObject {
             }
         }
 
-        RemotePairingPortDiscovery.resolve { port in
-            HengeBuiltInJIT.send(
-                .enable(targetPID: getpid(), pairingData: pairing, scriptBase64: script, rsdPort: port),
+        resolveRoute { port, scoped in
+            var request = HengeJITRequest.enable(targetPID: getpid(), pairingData: pairing, scriptBase64: script, rsdPort: port)
+            request.useLocalTunnel = scoped
+            HengeBuiltInJIT.send(request,
                 started: { [weak self] in
-                    if attempt == 1 { self?.status = "Waiting for JIT helper to attach…" }
+                    guard !finished else { return }
+                    self?.status = scoped ? "Connecting through LocalDevVPN…" : "Waiting for JIT helper to attach…"
                     readiness = Self.waitForDebugger { attached in
                         finish(attached ? nil : "The JIT helper did not attach within 90 seconds. Make sure LocalDevVPN is connected and try again.")
                     }
@@ -424,6 +451,7 @@ final class JITCoordinator: ObservableObject {
     }
 
     func resetDDI() {
+        guard !busy else { return }
         busy = true
         error = nil
         status = "Resetting Developer Disk Image cache…"
@@ -505,157 +533,12 @@ enum LocalDevVPN {
 
     static var isInstalled: Bool { UIApplication.shared.canOpenURL(URL(string: "localdevvpn://")!) }
 
-    /// Whether its tunnel is up: a tunnel interface that is up with an address in 10.7.0.0/16 (LocalDevVPN's own is
-    /// 10.7.1.1), the network it routes to reach this device at 10.7.0.1, StikJIT's default device address.
-    static var isConnected: Bool {
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return false }
-        defer { freeifaddrs(list) }
-        for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            let ifa = p.pointee
-            guard (ifa.ifa_flags & UInt32(IFF_UP)) != 0, let sa = ifa.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) else { continue }
-            let ip = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
-            if ip >> 16 == 0x0a07, String(cString: ifa.ifa_name).hasPrefix("utun") {
-                HengeLog.log("jit", "LocalDevVPN tunnel on \(String(cString: ifa.ifa_name))")
-                return true
-            }
-        }
-        return false
-    }
+    static var isConnected: Bool { JITRoute.tunnelIndex != nil }
     static var actionTitle: String { isInstalled ? "Connect LocalDevVPN" : "Download LocalDevVPN" }
 
     @MainActor static func open() {
         let installed = isInstalled
         HengeLog.log("jit", "LocalDevVPN \(installed ? "connect" : "app-store")")
         UIApplication.shared.open(installed ? connect : appStore)
-    }
-}
-
-/// The device advertises RemotePairing on a port it picks at boot, while
-/// StikJIT defaults to the old fixed 49152. Find the advertised port so
-/// Built-in StikJIT keeps working after the device restarts.
-enum RemotePairingPortDiscovery {
-    private static let serviceType = "_remotepairing._tcp"
-    private static let queue = DispatchQueue(label: "com.henge.app.remotepairing-discovery", qos: .utility)
-    private static let lock = NSLock()
-    private static var cachedPort: UInt16?
-    private static var lastFailure: Date?
-
-    /// Calls back on the main thread. nil means the helper should use StikJIT's
-    /// default.
-    static func resolve(timeout: TimeInterval = 3, completion: @escaping (UInt16?) -> Void) {
-        lock.lock()
-        if let cachedPort {
-            lock.unlock()
-            DispatchQueue.main.async { completion(cachedPort) }
-            return
-        }
-        if let lastFailure, Date().timeIntervalSince(lastFailure) < 30 {
-            lock.unlock()
-            DispatchQueue.main.async { completion(nil) }
-            return
-        }
-        lock.unlock()
-
-        queue.async {
-            let port = discover(timeout: timeout)
-            lock.lock()
-            if let port {
-                cachedPort = port
-                lastFailure = nil
-            } else {
-                lastFailure = Date()
-            }
-            lock.unlock()
-            HengeLog.log("jit", "RemotePairing port "
-                        + (port.map { String($0) } ?? "not found; using StikJIT's default"))
-            DispatchQueue.main.async { completion(port) }
-        }
-    }
-
-    private static func discover(timeout: TimeInterval) -> UInt16? {
-        let parameters = NWParameters.tcp
-        parameters.includePeerToPeer = true
-        let browser = NWBrowser(for: .bonjour(type: serviceType, domain: nil), using: parameters)
-
-        let semaphore = DispatchSemaphore(value: 0)
-        let resultLock = NSLock()
-        var finished = false
-        var resolvedPort: UInt16?
-        var pendingConnection: NWConnection?
-
-        func finish(_ port: UInt16?) {
-            resultLock.lock()
-            if !finished {
-                finished = true
-                resolvedPort = port
-                semaphore.signal()
-            }
-            resultLock.unlock()
-        }
-
-        func hasFinished() -> Bool {
-            resultLock.lock()
-            defer { resultLock.unlock() }
-            return finished
-        }
-
-        browser.browseResultsChangedHandler = { results, _ in
-            guard !hasFinished() else { return }
-
-            let preferred = results.first { result in
-                result.interfaces.contains { $0.name == "lo0" }
-            } ?? results.first
-            guard let result = preferred, case .service = result.endpoint else { return }
-
-            resultLock.lock()
-            let alreadyConnecting = pendingConnection != nil
-            if !alreadyConnecting {
-                pendingConnection = NWConnection(to: result.endpoint, using: parameters)
-            }
-            let connection = pendingConnection
-            resultLock.unlock()
-
-            guard !alreadyConnecting, let connection else { return }
-
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    if let remoteEndpoint = connection.currentPath?.remoteEndpoint,
-                       case .hostPort(_, let port) = remoteEndpoint {
-                        finish(port.rawValue)
-                    } else {
-                        finish(nil)
-                    }
-                case .failed, .cancelled:
-                    finish(nil)
-                default:
-                    break
-                }
-            }
-            connection.start(queue: queue)
-        }
-
-        browser.stateUpdateHandler = { state in
-            switch state {
-            case .failed, .cancelled:
-                finish(nil)
-            default:
-                break
-            }
-        }
-
-        browser.start(queue: queue)
-        _ = semaphore.wait(timeout: .now() + timeout)
-        browser.cancel()
-
-        resultLock.lock()
-        let connectionToCancel = pendingConnection
-        resultLock.unlock()
-        connectionToCancel?.cancel()
-
-        resultLock.lock()
-        defer { resultLock.unlock() }
-        return resolvedPort
     }
 }

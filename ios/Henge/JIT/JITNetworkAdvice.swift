@@ -55,7 +55,8 @@ enum JITConnectionProblem: Equatable {
             self = .pairing
         } else if has(["connectionrefused", "connection refused", "timedout", "timed out",
                        "networkunreachable", "network unreachable", "hostunreachable",
-                       "host unreachable", "no route"]) {
+                       "host unreachable", "no route", "operation timeout", "network is unreachable",
+                       "os error 61", "os error 60", "localdevvpn interface unavailable"]) {
             self = .unreachable
         } else {
             return nil
@@ -76,7 +77,7 @@ enum JITNetworkAdvice {
                              actions: [.connectLocalDevVPN])
         }
         return JITAdvice(
-            message: "On cellular data only, iOS may still route traffic over the mobile network even when LocalDevVPN shows connected. Toggle Cellular Data off for 2 seconds and back on in Control Center, or connect temporarily to any Wi-Fi network (a hotspot works too). Keep LocalDevVPN connected and disconnect other VPNs such as Tailscale before retrying.",
+            message: "The paired device did not respond over LocalDevVPN. Check Local Network permission, reconnect LocalDevVPN and retry. After a restart, run Check Environment once on Wi-Fi if the local service is unavailable.",
             actions: [.connectLocalDevVPN])
     }
 }

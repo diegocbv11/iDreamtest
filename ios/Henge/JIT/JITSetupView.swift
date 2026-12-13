@@ -318,9 +318,7 @@ struct JITSetupFlow: View {
             if attached {
                 Button(L10n.text("Done")) { close() }.buttonStyle(PrimaryButtonStyle())
             } else if jit.prepared {
-                Button { jit.enableBuiltIn() } label: { Label(L10n.text("Enable JIT"), systemImage: "bolt.fill") }
-                    .buttonStyle(PrimaryButtonStyle(enabled: !jit.busy))
-                    .disabled(jit.busy)
+                EnableJITButton(busy: jit.busy) { jit.enableBuiltIn() }
             } else {
                 Button(L10n.text("Check Environment")) { jit.prepareBuiltIn() }
                     .buttonStyle(PrimaryButtonStyle(enabled: !jit.busy))

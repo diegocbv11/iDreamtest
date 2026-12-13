@@ -16,7 +16,7 @@ name: Build iDream IPA
 # Build this performance branch automatically. Keep main manual.
 on:
   push:
-    branches: [performance-120hz, sonoma-218]
+    branches: [performance-120hz, sonoma-218, experimental/jit-cellular-255]
   workflow_dispatch:
     inputs:
       version:
@@ -55,7 +55,7 @@ jobs:
           cc tests/test_presentation_rate.c -o /tmp/test_rate && /tmp/test_rate
           swiftc ios/Henge/SonomaAccount.swift tests/test_sonoma_account.swift -o "$RUNNER_TEMP/sonoma"
           "$RUNNER_TEMP/sonoma"
-          make test-sill-controls test-input-delivery build/test_virtual_mac_memory
+          make test-jit-advice test-sill-controls test-input-delivery build/test_virtual_mac_memory
           build/test_virtual_mac_memory
           make build/test_dt_fixup build/bench_sync_pressure
           build/test_dt_fixup
@@ -98,6 +98,19 @@ jobs:
 
       # build_ios.sh builds from third_party/build/<name>; the sources are
       # fetched by fetch_sources.sh, which Husk's own ci_build.sh runs first.
+      - name: Cache paired-device transport
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/StikJIT.xcframework
+          key: paired-device-ios-v1-${{ hashFiles('Henge/ios/scripts/localdev/*') }}
+      - name: Build the paired-device transport
+        working-directory: Henge
+        run: |
+          if [ ! -d "$RUNNER_TEMP/StikJIT.xcframework" ]; then
+            bash ios/scripts/localdev/build.sh "$RUNNER_TEMP/StikJIT.xcframework"
+          fi
+          echo "IDREAM_STIK_FRAMEWORK=$RUNNER_TEMP/StikJIT.xcframework" >> "$GITHUB_ENV"
+
       - name: Fetch Husk's third-party sources
         working-directory: Husk
         run: bash scripts/fetch_sources.sh

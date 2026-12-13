@@ -29,6 +29,7 @@ struct SettingsView: View {
     @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
     @AppStorage(EngineTuning.lock120Key) private var lock120 = false
     private var locked120: Bool { lock120 && Device.maxDisplayRefreshHz >= 120 }
+    @AppStorage(JITRoute.preferenceKey) private var cellularJIT = true
     @AppStorage("duo.keyPreview") private var keyPreview = false
     @AppStorage("duo.cool") private var earlyCooling = false
 
@@ -189,6 +190,9 @@ struct SettingsView: View {
                         Text("O ajuste novo preserva os quatro cantos sem esticar o macOS. No modo mesa, toque com quatro dedos para alternar entre o teclado e os controles.")
                             .font(.footnote).foregroundStyle(.secondary)
                         TouchScrollControls()
+                        Toggle("JIT com dados móveis", isOn: $cellularJIT)
+                        Text("Sem Wi-Fi, o auxiliar integrado tenta usar o túnel do LocalDevVPN neste iPhone. Requer pareamento e VPN conectada. A internet continua pelos dados móveis.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         Toggle("Prévia das teclas", isOn: $keyPreview)
                         Text("Mostra brevemente cada caractere acima da tecla, inclusive ao digitar senhas no Mac.")
                             .font(.footnote).foregroundStyle(.secondary)

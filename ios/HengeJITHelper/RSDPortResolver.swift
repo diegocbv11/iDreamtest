@@ -19,20 +19,26 @@ enum RSDPortResolver {
     private static let serviceType = "_remotepairing._tcp"
 
     /// Blocks for at most `timeout`. Call it off the main thread.
-    static func resolve(timeout: TimeInterval = 4) -> Result {
+    static func resolve(timeout: TimeInterval = 4, localOnly: Bool = false) -> Result {
         let state = State()
         let queue = DispatchQueue(label: "com.henge.app.jit-helper.rsd-port")
         let context = Unmanaged.passRetained(state)
         defer { context.release() }
 
         var browseRef: DNSServiceRef?
-        let browseError = DNSServiceBrowse(&browseRef, 0, 0, serviceType, "local.", browseCallback,
+        // The local DNS-SD registry can answer even when Wi-Fi is down.
+        let scope = localOnly ? UInt32(truncatingIfNeeded: kDNSServiceInterfaceIndexLocalOnly) : 0
+        let browseError = DNSServiceBrowse(&browseRef, 0, scope, serviceType, "local.", browseCallback,
                                            context.toOpaque())
         guard browseError == kDNSServiceErr_NoError, let browseRef else {
             return Result(port: nil, detail: "browse could not start (\(describe(browseError)))")
         }
         state.queue = queue
-        DNSServiceSetDispatchQueue(browseRef, queue)
+        let dispatchError = DNSServiceSetDispatchQueue(browseRef, queue)
+        guard dispatchError == kDNSServiceErr_NoError else {
+            DNSServiceRefDeallocate(browseRef)
+            return Result(port: nil, detail: "DNS-SD queue unavailable")
+        }
 
         let found = state.done.wait(timeout: .now() + timeout) == .success
         // Tear down on the queue the callbacks run on, so none runs after its ref is gone.
