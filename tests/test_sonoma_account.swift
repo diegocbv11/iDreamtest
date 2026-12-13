@@ -5,7 +5,9 @@ struct SonomaTests {
     static func main() throws {
         precondition(SonomaAccount.available(os: "macOS Sonoma 14.6.1"))
         precondition(SonomaAccount.available(os: "macOS 14.7"))
-        precondition(!SonomaAccount.available(os: "macOS 27.2"))
+        precondition(SonomaAccount.available(os: "macOS 27.2"))
+        precondition(SonomaAccount.available(os: "macOS 27.2.1"))
+        precondition(!SonomaAccount.available(os: "macOS 27.20"))
         precondition(!SonomaAccount.available(os: "macOS Sequoia 15.6.1"))
         for check in SonomaAccount.Check.allCases {
             let cmd = check.command
@@ -48,7 +50,15 @@ struct SonomaTests {
             task.waitUntilExit()
             precondition((task.terminationStatus == 0) == ok)
         }
+        try run("refresh", "27.20", ok: false)
+        try run("refresh", "27.2")
+        let current = cache.appendingPathComponent(".iDream-27.2-Backup/com.apple.akd/test")
+        precondition(!fm.fileExists(atPath: marker.path) && fm.fileExists(atPath: current.path))
         try run("refresh", "27.2", ok: false)
+        try run("restore", "14.6.1", ok: false)
+        try run("restore", "27.2.1")
+        let previous = try Data(contentsOf: marker)
+        precondition(previous == old)
         precondition(fm.fileExists(atPath: marker.path))
         try run("refresh")
         precondition(!fm.fileExists(atPath: folder.path) && fm.fileExists(atPath: backup.path))

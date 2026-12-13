@@ -43,7 +43,7 @@ typedef struct {
     int edns;
     char name[1025];
     Answer ans[MAX_ANSWERS];
-    int nans, nodata, failed, done;
+    int nans, nodata, failed, done, transport_error;
 } Query;
 
 static atomic_int inflight;
@@ -138,6 +138,11 @@ static void DNSSD_API on_record(DNSServiceRef ref, DNSServiceFlags flags, uint32
     if (err == kDNSServiceErr_NoSuchRecord || err == kDNSServiceErr_NoSuchName) {
         q->nodata = 1; /* no such name, or nothing of this type: either way an empty answer */
     } else if (err) {
+        // A timeout or a disconnected local resolver can be reported in
+        // the callback as well as by poll(). Handle both paths alike.
+        q->transport_error = err == kDNSServiceErr_Timeout ||
+                             err == kDNSServiceErr_ServiceNotRunning ||
+                             err == kDNSServiceErr_DefunctConnection;
         q->failed = 1;
         q->done = 1;
         return;
@@ -272,7 +277,7 @@ static void *lookup(void *arg) {
             } else {
                 hv_dns_proxy_retry();
             }
-            if (!q->done) {
+            if (!q->done || q->transport_error) {
                 /* No resolver response (timeout or lost IPC). Forward once, just as
                    for startup failure. Preserve explicit DNS negatives and errors. */
                 q->send(q->frame, q->len, 0);

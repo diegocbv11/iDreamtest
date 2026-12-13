@@ -435,7 +435,7 @@ struct SillControlsTests {
         let screenRect = CGRect(x: 100, y: 50, width: 800, height: 600)
         for size in [CGSize(width: 960, height: 1320), CGSize(width: 800, height: 1300), CGSize(width: 1000, height: 1200)] {
             let frame = SessionHUDPolicy.tableScreen(full: size, aspect: 1920.0 / 1320.0)
-            expect(frame.minY >= 10 && frame.minX >= 10, "Desk display leaves space for its outside rim")
+            expect(frame.minY >= 5 && frame.minX >= 5, "Desk display leaves space for its outside rim")
             expect(frame.maxY <= size.height / 2, "Display stays above keyboard and trackpad")
             expect(abs(frame.midX - size.width / 2) < 0.01, "Centered horizontally")
             expect(abs(frame.width / frame.height - 1920.0 / 1320.0) < 0.001, "No distortion")
@@ -447,8 +447,13 @@ struct SillControlsTests {
             let aspect = CGFloat(w) / CGFloat(h)
             let open = SessionHUDPolicy.openScreen(full: duoOpen, aspect: aspect)
             let desk = SessionHUDPolicy.tableScreen(full: duoFolded, aspect: aspect)
-            expect(desk.minY >= 9 && desk.maxY <= duoFolded.height / 2 - 9, "Display above hinge")
-            expect(desk.minX >= 9 && desk.maxX <= duoFolded.width - 9, "Display inside metal rim")
+            expect(desk.minY >= 5 && desk.maxY <= duoFolded.height / 2 - 5, "Display above hinge")
+            expect(desk.minX >= 5 && desk.maxX <= duoFolded.width - 5, "Display inside metal rim")
+            let top = CGSize(width: duoFolded.width, height: duoFolded.height / 2)
+            let fit = SessionHUDPolicy.openScreen(full: top, aspect: aspect)
+            let old = min(fit.height, (top.width - 22) / aspect, top.height - 22)
+            expect(desk.height > old && desk.width > old * aspect, "Desk uses the former black inset")
+            expect(desk.width <= old * aspect + 12.001 && desk.height <= old + 12.001, "Keep silver frame within original bounds")
             for viewport in [open, desk] {
                 expect(abs(viewport.width / viewport.height - aspect) < 0.001, "Preset preserves guest aspect")
                 let center = SillTouchEngine.absolutePoint(location: CGPoint(x: viewport.midX, y: viewport.midY),
@@ -470,7 +475,7 @@ struct SillControlsTests {
                 let folded = CGSize(width: width, height: width * shape)
                 let screen = SessionHUDPolicy.tableScreen(full: folded, aspect: ratio)
                 let lower = CGSize(width: width, height: folded.height / 2)
-                expect(screen.maxY + 9 <= lower.height && screen.minY >= 9, "Rim clears the hinge")
+                expect(screen.maxY + 5 <= lower.height && screen.minY >= 5, "Rim clears the hinge")
                 for viewport in [fit, screen] {
                     let end = SillTouchEngine.absolutePoint(location: CGPoint(x: viewport.maxX, y: viewport.maxY),
                                                            in: viewport, fallbackSize: open)

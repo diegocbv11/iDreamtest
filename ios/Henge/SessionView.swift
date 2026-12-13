@@ -13,6 +13,7 @@ struct SessionView: View {
     @State private var error: String?
     @State private var state: Int32 = 0
     @State private var bootAttempt = 0
+    @State private var lockedDisplay = false
     @State private var recoveryBootHops = 0
     @State private var retainedSnapshot = false
     @State private var confirmDiscard = false
@@ -157,7 +158,8 @@ struct SessionView: View {
             ZStack(alignment: .topLeading) {
                 (landscape || zoomed || docked ? Color.black : Desk.page)
                 // One view in every layout: it holds the layer the engine draws into.
-                BootDisplay(display: display, role: .device)
+                BootDisplay(display: display, role: .device,
+                            request120: lockedDisplay && state == 1 && scenePhase == .active && !display.isExternal)
                     .opacity(display.isExternal ? 0 : 1)
                     .overlay {
                         if display.isExternal && state != 2 {
@@ -174,7 +176,7 @@ struct SessionView: View {
                         }
                     }
                     .frame(width: layout.screen.width, height: layout.screen.height)
-                    .clipShape(RoundedRectangle(cornerRadius: layout.fillsPhone || layout.preserveCorners ? 0 : 15, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: docked && !zoomed ? 8 : (layout.fillsPhone || layout.preserveCorners ? 0 : 15), style: .continuous))
                     .overlay {
                         if !layout.fillsPhone && !layout.preserveCorners {
                             RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.5)
@@ -184,10 +186,7 @@ struct SessionView: View {
                         if docked && !zoomed {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .fill(Self.aluminum)
-                                .padding(-9)
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(white: 0.045))
-                                .padding(-6)
+                                .padding(-SessionHUDPolicy.tableRim)
                         }
                     }
                     .position(x: layout.screen.midX, y: layout.screen.midY)
@@ -874,7 +873,7 @@ struct SessionView: View {
     }
 
     private var accountSection: some View {
-        Section("Conta Apple · Sonoma") {
+        Section("Conta Apple e iCloud") {
             Button("Renovar rede do Mac") { renewingNetwork = true }
                 .confirmationDialog("Interromper as conexões do Mac por alguns segundos?", isPresented: $renewingNetwork) {
                     Button("Renovar conexão") {
@@ -886,6 +885,8 @@ struct SessionView: View {
             if !networkNotice.isEmpty {
                 Text(networkNotice).font(.footnote).foregroundStyle(.secondary)
             }
+            Button("Digitar teste de hora e HTTPS") { prepareCheck(.connection) }
+            Button("Digitar filtro de erros dos últimos 3 minutos") { prepareCheck(.errors) }
             Text("Feche os Ajustes do Sistema. Abra uma linha vazia no Terminal do Mac com o teclado americano. Aguarde o comando terminar de aparecer e confira antes de pressionar Return.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Preparar renovação dos caches de login") { confirmCacheReset = true }
@@ -895,10 +896,8 @@ struct SessionView: View {
                     Text("Use apenas se não estiver conectado à Conta Apple. Faça backup do Mac antes. O comando move caches do usuário e pode exigir novo login. Não apaga o Chaves. Reinicie o macOS após a operação.")
                 }
             Button("Digitar comando para restaurar os caches") { prepareCheck(.restore) }
-            Text("O backup fica em ~/Library/Caches/.iDream-Sonoma-Backup até a restauração ou limpeza pelo sistema. A renovação não garante que a Apple aceite a máquina virtual.")
+            Text("O backup fica em ~/Library/Caches, na pasta oculta .iDream-27.2-Backup ou .iDream-Sonoma-Backup, até a restauração ou limpeza pelo sistema. A renovação não garante que a Apple aceite a máquina virtual.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Button("Digitar teste de hora e HTTPS") { prepareCheck(.connection) }
-            Button("Digitar filtro de erros dos últimos 3 minutos") { prepareCheck(.errors) }
             Text("O teste de HTTPS consulta páginas públicas da Apple. Uma resposta HTTPS não confirma o login. O filtro exibe apenas códigos disponíveis no Terminal. Nenhum teste solicita senha ou altera a conta.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -1005,14 +1004,14 @@ struct SessionView: View {
                     }
 
                     Button {
-                        UIPasteboard.general.string = "sudo sh -c 'rm -rf /var/db/fpsd/adi/* /Users/Shared/adi/*' && rm -rf ~/Library/Caches/com.apple.akd* ~/Library/Caches/com.apple.authkit* ~/Library/Caches/com.apple.AppleMediaServices* ~/Library/Caches/CloudKit/com.apple.akd* 2>/dev/null; sudo killall -9 adid akd accountsd appleaccountd followupd apsd cloudd 2>/dev/null; echo \"done\""
+                        UIPasteboard.general.string = SonomaAccount.Check.refresh.command
                         copiedTerminalTag = "appleid"
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(copiedTerminalTag == "appleid" ? L10n.text("Copied: Delete Apple ID Cache") : L10n.text("Delete Apple ID Cache"))
+                                Text(copiedTerminalTag == "appleid" ? "Comando de renovação copiado" : "Copiar renovação dos caches da Conta Apple")
                                     .font(.system(size: 15, weight: .medium))
-                                Text(L10n.text("Clears stuck AuthKit & iCloud cache on sign-in errors"))
+                                Text("Somente no Sonoma e no 27.2. Use desconectado da conta. O comando preserva um backup dos caches locais.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1140,6 +1139,7 @@ struct SessionView: View {
         JITBootstrap.releaseLingeringDebugger()
         Sharing.prepare()
         EngineTuning.apply()
+        lockedDisplay = EngineTuning.lock120Active()
         applyHostHeat(ProcessInfo.processInfo.thermalState)
         henge_vm_set_display(UInt32(liveMac.screen.width), UInt32(liveMac.screen.height))
         if liveMac.isRetina {

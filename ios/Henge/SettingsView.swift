@@ -186,7 +186,7 @@ struct SettingsView: View {
                             .disabled(Device.maxDisplayRefreshHz < 120)
                         Toggle("Reduzir atividade ao começar a aquecer", isOn: $earlyCooling)
                             .disabled(locked120)
-                        Text(locked120 ? "Na próxima inicialização, o iDream solicitará 120 Hz em todos os Macs. Só limitará a 20 fps em estado crítico. Pode aumentar o aquecimento e o consumo. O iOS pode reduzir a taxa." : "A redução é gradual. O limite de 60 fps começa no estado sério ou antes com a opção acima. Após 10 s em estado sério, cai para 40 fps (24 no modo de 30 Hz). No estado crítico, o limite é 20 fps.")
+                        Text(locked120 ? "Na próxima inicialização, o iDream pedirá 120 Hz continuamente, inclusive sob pressão térmica. Isso aumenta o consumo e pode aquecer o aparelho. O iOS pode limitar a taxa e o Mac pode produzir menos quadros." : "A redução é gradual. O limite de 60 fps começa no estado sério ou antes com a opção acima. Após 10 s em estado sério, cai para 40 fps (24 no modo de 30 Hz). No estado crítico, o limite é 20 fps.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }

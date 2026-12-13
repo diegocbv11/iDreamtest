@@ -1,7 +1,27 @@
 #include "../core/presentation_rate.h"
 #include <assert.h>
+#include "../devices/pvg_display_timing.h"
+
+static void test_restore(void) {
+    uint32_t page[0x4000 / 4] = {0};
+    assert(!hv_pvg_resume_rate(page, 120));
+    page[0] = page[0x208 / 4] = page[0x200 / 4] = 1;
+    page[0x100 / 4] = page[0xfc0 / 4] = 2;
+    page[0x210 / 4] = 1878u << 16 | 2670u;
+    page[0x214 / 4] = 60u << 16;
+    assert(!hv_pvg_resume_rate(page, 60));
+    assert(!hv_pvg_resume_rate(page, 0));
+    assert(hv_pvg_resume_rate(page, 120));
+    assert(page[0x214 / 4] == 120u << 16 && page[0x210 / 4] == (1878u << 16 | 2670u));
+    assert(page[0x100 / 4] == 6 && page[0x200 / 4] == 2);
+    assert(!hv_pvg_resume_rate(page, 30)); /* awaiting acknowledgement */
+    ((uint8_t *)page)[0xfa9] = 0;
+    page[0xfc0 / 4] = 2;
+    assert(hv_pvg_resume_rate(page, 30));
+}
 
 int main(void) {
+    test_restore();
     for (unsigned hz = 30; hz <= 120; hz *= 2) {
         assert(hv_present_delay(0, hz, 1) == 0);
         assert(hv_present_delay(2, hz, 2 + 1.0 / hz) == 0);
@@ -36,7 +56,17 @@ int main(void) {
     assert(hv_present_hz(&locked, 120, 1, 1) == 120);
     assert(hv_present_hz(&locked, 120, 2, 2) == 120);
     assert(hv_present_hz(&locked, 120, 2, 600) == 120);
-    assert(hv_present_hz(&locked, 120, 3, 601) == 20);
+    assert(hv_present_hz(&locked, 120, 3, 601) == 120);
+    for (int i = 0; i < 7200; i++)
+        assert(hv_present_hz(&locked, 120, i % 4, 601 + i / 120.0) == 120);
+    uint64_t due = 0;
+    assert(!hv_vblank_due(&due, 0, 1000));
+    unsigned ticks = 0;
+    for (uint64_t t = 0; t < 24000000; t += 13333)
+        ticks += hv_vblank_due(&due, 200000, t);
+    assert(ticks == 120 && due == 24000000);
+    assert(hv_vblank_due(&due, 200000, 96000000));
+    assert(!hv_vblank_due(&due, 200000, 96000001));
     assert(hv_present_hz(&locked, 120, 2, 602) == 120);
     assert(hv_present_hz(&locked, 60, 0, 603) == 60);
     for (unsigned hz = 30; hz <= 120; hz *= 2) {

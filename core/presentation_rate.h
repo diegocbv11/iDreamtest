@@ -1,4 +1,14 @@
 #pragma once
+#include <stdint.h>
+
+/* Keep guest refresh interrupts phase-aligned despite irregular device polls.
+   Drop missed intervals instead of issuing a burst after a pause. */
+static inline int hv_vblank_due(uint64_t *deadline, uint64_t period, uint64_t now) {
+    if (!period || now < *deadline) return 0;
+    uint64_t late = now - *deadline;
+    *deadline = !*deadline || late >= period ? now + period : *deadline + period;
+    return 1;
+}
 
 /* Owned by the serial presenter. No periodic timer while the display is idle. */
 typedef struct {
@@ -25,7 +35,7 @@ static inline double hv_present_anchor(double last, double hz, double now, int l
 
 static inline double hv_present_hz(HvPresentationRate *rate, unsigned selected,
                                    int pressure, double now) {
-    if (rate->lock120 && selected == 120) return pressure >= 3 ? 20 : 120;
+    if (rate->lock120 && selected == 120) return 120;
     if (!rate->hz) rate->hz = selected;
     if (pressure >= 2 && !rate->serious) rate->serious_since = now;
     rate->serious = pressure >= 2;

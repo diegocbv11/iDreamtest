@@ -22,11 +22,16 @@ enum SessionHUDPolicy {
                       width: h * aspect, height: h)
     }
 
+    static let tableRim: CGFloat = 3
+
     static func tableScreen(full: CGSize, aspect: CGFloat) -> CGRect {
         let half = CGSize(width: full.width, height: full.height / 2)
         let fit = openScreen(full: half, aspect: aspect)
-        // Keep the square guest image inside the curved metal rim.
-        let h = min(fit.height, (half.width - 22) / aspect, half.height - 22)
+        // Reclaim the former six-point black inset on each side. Fit the
+        // entire desktop inside the silver rim without scaling either axis independently.
+        let margin = 2 * (tableRim + 2)
+        let h = min(fit.height + 12, (fit.width + 12) / aspect,
+                    (half.width - margin) / aspect, half.height - margin)
         return CGRect(x: (half.width - h * aspect) / 2, y: (half.height - h) / 2,
                       width: h * aspect, height: h)
     }

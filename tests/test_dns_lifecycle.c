@@ -16,7 +16,7 @@ typedef struct {
     void *context;
 } Resolver;
 static atomic_int immediate, active, started, sent, block_send, release_send, stopped;
-static atomic_int fail_lookup;
+static atomic_int fail_lookup, callback_error;
 static int failures;
 /* The standalone resolver test supplies the engine's runtime settings. */
 int hv_knob[HV_K_COUNT];
@@ -41,6 +41,11 @@ DNSServiceErrorType DNSServiceProcessResult(DNSServiceRef ref) {
     char byte;
     (void)!read(r->pipe[0], &byte, 1);
     if (atomic_load(&fail_lookup)) return kDNSServiceErr_Unknown;
+    DNSServiceErrorType error = atomic_load(&callback_error);
+    if (error) {
+        r->callback(ref, 0, 0, error, "shutdown.test.", 1, 1, 0, NULL, 0, r->context);
+        return kDNSServiceErr_NoError;
+    }
     uint8_t address[] = {127, 0, 0, 1};
     r->callback(ref, kDNSServiceFlagsAdd, 0, kDNSServiceErr_NoError,
                 "shutdown.test.", 1, 1, sizeof address, address, 60, r->context);
@@ -53,7 +58,10 @@ void DNSServiceRefDeallocate(DNSServiceRef ref) {
 }
 static void send_frame(const uint8_t *frame, uint32_t len, int to_guest) {
     if (len < 54 || !!(frame[44] & 0x80) != !!to_guest) exit(1);
-    if (!!to_guest == !!atomic_load(&fail_lookup)) exit(1);
+    int error = atomic_load(&callback_error);
+    int fallback = atomic_load(&fail_lookup) || error == kDNSServiceErr_Timeout ||
+                   error == kDNSServiceErr_ServiceNotRunning || error == kDNSServiceErr_DefunctConnection;
+    if (!!to_guest == !!fallback) exit(1);
     atomic_fetch_add(&sent, 1);
     while (atomic_load(&block_send) && !atomic_load(&release_send)) usleep(1000);
 }
@@ -168,6 +176,18 @@ int main(void) {
     check("restart after fallback gets a fresh failure streak", hv_dns_proxy_on());
     hv_dns_proxy_stop();
     check("fallback session releases every resolver", atomic_load(&active) == 0);
+    hv_dns_proxy_start();
+    atomic_store(&fail_lookup, 0);
+    int errors[] = {kDNSServiceErr_Timeout, kDNSServiceErr_DefunctConnection, kDNSServiceErr_ServiceNotRunning,
+                    kDNSServiceErr_NoSuchRecord, kDNSServiceErr_Refused, 0};
+    for (size_t i = 0; i < sizeof errors / sizeof errors[0]; i++) {
+        atomic_store(&callback_error, errors[i]);
+        query_reply(packet, 14 + iplen);
+    }
+    hv_dns_proxy_stop();
+    hv_dns_proxy_stats(&answered, &handed_back, &timed_out);
+    check("only DNS transport failures use fallback", handed_back == 3 && answered == 3);
+    check("all resolver handles released", atomic_load(&active) == 0);
     printf("DNS lifecycle: %d failures\n", failures);
     return failures != 0;
 }

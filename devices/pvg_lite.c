@@ -35,6 +35,8 @@
 #include <os/lock.h>
 #include <stdatomic.h>
 #include "pvg_lite.h"
+#include "presentation_rate.h"
+#include "pvg_display_timing.h"
 #include <mach/mach_time.h>
 
 int hv_pvg_trace_on(void) {
@@ -69,7 +71,7 @@ struct HvPvgLite {
     uint64_t io_regs[0x40 / 8];
     uint32_t root_rp, status, chan_pending;
     int root_pending, iosfc_pending;
-    uint64_t display_pa;
+    _Atomic uint64_t display_pa;
     uint64_t swaps;
     /* The last stamp handed to the worker per channel, and who is being drained. */
     uint32_t submitted[MAX_CHANNELS];
@@ -178,7 +180,6 @@ void hv_pvg_lite_set_mode(uint32_t width, uint32_t height) {
 static void display_set_page(HvPvgLite *p, uint64_t pa) {
     uint8_t *d = hv_phys_ptr(p->m, pa, 0x4000);
     if (!d) return;
-    p->display_pa = pa;
 #define PUT32(off, v) (*(uint32_t *)(d + (off)) = (uint32_t)(v))
 #define PUTF(off, v) (*(float *)(d + (off)) = (v))
     PUT32(0x00, 1);
@@ -201,6 +202,7 @@ static void display_set_page(HvPvgLite *p, uint64_t pa) {
     d[0xfa9] = 1;    /* ack pending */
     PUT32(0xfc0, 1); /* state: told the guest, waiting for the ack */
     __atomic_store_n((uint32_t *)(d + 0x100), 4, __ATOMIC_RELEASE); /* mode change: read when the guest sets its mask */
+    atomic_store_explicit(&p->display_pa, pa, memory_order_release);
 #undef PUT32
 #undef PUTF
 }
@@ -735,12 +737,13 @@ static void do_mapper(HvPvgLite *p) {
    something waits on the display's timing (a display link); without it a video wallpaper stops when nothing else
    draws. Sent at the mode's rate while asked for. */
 static void vblank(HvPvgLite *p) {
-    if (!p->vblank_period || !p->display_pa) return;
-    uint8_t *d = hv_phys_ptr(p->m, p->display_pa, 0x4000);
+    if (!p->vblank_period) return;
+    uint64_t pa = atomic_load_explicit(&p->display_pa, memory_order_acquire);
+    if (!pa) return;
+    uint8_t *d = hv_phys_ptr(p->m, pa, 0x4000);
     if (!d || !(__atomic_load_n((uint32_t *)(d + 0x104), __ATOMIC_ACQUIRE) & 8)) return;
     uint64_t now = mach_absolute_time();
-    if (now < p->next_vblank) return;
-    p->next_vblank = now + p->vblank_period;
+    if (!hv_vblank_due(&p->next_vblank, p->vblank_period, now)) return;
     __atomic_fetch_or((uint32_t *)(d + 0x100), 8, __ATOMIC_RELEASE);
     p->vblanks++;
     hv_gicv3_pend(p->gic, p->gfx_irq);
@@ -811,12 +814,17 @@ static void iosfc_write(void *opaque, uint64_t off, uint64_t v, unsigned size) {
 
 HvPvgLite *hv_pvg_lite_create(HvMachine *m, HvGic *gic, uint64_t gfx_pa, uint64_t iosfc_pa, int gfx_irq, int iosfc_irq) {
     HvPvgLite *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+    atomic_init(&p->display_pa, 0);
     const char *hz = getenv("HV_HZ");
     long rate = hz ? strtol(hz, NULL, 10) : 60;
     p->refresh_hz = rate > 0 && rate <= 65535 ? (uint32_t)rate : 60;
     const char *vblank_enabled = getenv("HV_PVG_VBLANK");
-    if (vblank_enabled && atoi(vblank_enabled))
-        p->vblank_period = 24000000ull / p->refresh_hz;
+    if (vblank_enabled && atoi(vblank_enabled)) {
+        mach_timebase_info_data_t tb;
+        if (mach_timebase_info(&tb) == KERN_SUCCESS && tb.numer && tb.denom)
+            p->vblank_period = (1000000000ull * tb.denom) / ((uint64_t)tb.numer * p->refresh_hz);
+    }
     p->layer_lock = OS_UNFAIR_LOCK_INIT;
     atomic_init(&p->metal, NULL);
     p->m = m;
@@ -883,6 +891,13 @@ int hv_pvg_lite_set_state(HvPvgLite *p, const void *in, size_t len) {
     memcpy(p->task_objects, s->task_objects, sizeof s->task_objects);
     memcpy(p->task_placement, s->task_placement, sizeof s->task_placement);
     return 0;
+}
+
+void hv_pvg_lite_resume_timing(HvPvgLite *p) {
+    if (!p || (p->display_pa & 0x3fff)) return;
+    uint8_t *page = hv_pvg_lite_display_page(p);
+    if (hv_pvg_resume_rate((uint32_t *)page, p->refresh_hz))
+        hv_gicv3_pend(p->gic, p->gfx_irq);
 }
 
 /* CPUs stopped: the GPU's queued work done, and what only it holds copied into guest memory. */

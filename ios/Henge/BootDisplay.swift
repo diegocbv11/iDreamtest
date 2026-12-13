@@ -9,6 +9,7 @@ import CoreGraphics
 struct BootDisplay: View {
     let display: DisplayRouter
     let role: DisplayTargetSelection.Role
+    var request120 = false
     /// The id this view's layer connects to the router under.
     var surface = UUID()
 
@@ -37,7 +38,7 @@ struct BootDisplay: View {
                     }
                 }
                 GPUScreen(display: display, role: role, surface: surface,
-                          gpuLive: gpuLive, matchScreenColors: matchScreenColors, brightness: screenBrightness)
+                          gpuLive: gpuLive, request120: request120 && gpuLive, matchScreenColors: matchScreenColors, brightness: screenBrightness)
                     .allowsHitTesting(false)
             }
         }
@@ -80,9 +81,28 @@ private struct GPUScreen: UIViewRepresentable {
     let role: DisplayTargetSelection.Role
     let surface: UUID
     let gpuLive: Bool
+    let request120: Bool
     let matchScreenColors: Bool
     let brightness: Double
     private static let srgb = CGColorSpace(name: CGColorSpace.sRGB)
+
+    // The target holds no reference to the view or VM. This requests
+    // ProMotion scheduling without redrawing an unchanged guest texture.
+    @MainActor
+    private final class DisplaySample: NSObject {
+        private var start: CFTimeInterval?
+        private var count = 0
+
+        @objc func tick(_ link: CADisplayLink) {
+            guard let start else { self.start = link.timestamp; return }
+            count += 1
+            let elapsed = link.timestamp - start
+            guard elapsed >= 10 else { return }
+            HengeLog.log("display", "requested 120 Hz, iOS display callbacks/s \(Int((Double(count) / elapsed).rounded()))")
+            count = 0
+            self.start = link.timestamp
+        }
+    }
 
     final class Screen: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -91,6 +111,25 @@ private struct GPUScreen: UIViewRepresentable {
         private let display: DisplayRouter
         private let role: DisplayTargetSelection.Role
         private var attached = false
+        private var link: CADisplayLink?
+        var request120 = false {
+            didSet { if oldValue != request120 { updateRefresh() } }
+        }
+
+        private func updateRefresh() {
+            guard attached, request120, role == .device,
+                  let screen = window?.windowScene?.screen, screen.maximumFramesPerSecond >= 120 else {
+                link?.invalidate()
+                link = nil
+                return
+            }
+            guard link == nil else { return }
+            let displayLink = CADisplayLink(target: DisplaySample(), selector: #selector(DisplaySample.tick(_:)))
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+            displayLink.add(to: .main, forMode: .common)
+            link = displayLink
+        }
+
         private var lastSize: CGSize = .zero
 
         init(display: DisplayRouter, role: DisplayTargetSelection.Role, surface: UUID) {
@@ -123,6 +162,7 @@ private struct GPUScreen: UIViewRepresentable {
                 attached = true
                 lastSize = bounds.size
                 display.connect(id, layer: metal, role: role)
+                updateRefresh()
             } else if lastSize != bounds.size {
                 lastSize = bounds.size
                 display.refresh(id)
@@ -132,11 +172,13 @@ private struct GPUScreen: UIViewRepresentable {
         func detach() {
             guard attached else { return }
             attached = false
+            updateRefresh()
             display.disconnect(id)
         }
     }
 
     private func setColorSpace(_ view: Screen) {
+        view.request120 = request120
         let metalLayer = view.layer as! CAMetalLayer
         // The guest's display profile is sRGB, and the presenter writes sRGB
         // values. A nil colorspace skips matching on wide-gamut iPad screens.

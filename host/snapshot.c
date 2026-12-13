@@ -765,6 +765,7 @@ int hv_snapshot_restore(const char *path, const char *ident, char *err, size_t e
         cpu_put(c, &cs[i]);
         c->cntvoff = m->cntvoff;
     }
+    hv_pvg_lite_resume_timing(b->pvg);
     hv_gicv3_update(b->gic);
     if (b->snd) hv_virtio_snd_resume(b->snd);
     clock_gettime(CLOCK_MONOTONIC, &t1);

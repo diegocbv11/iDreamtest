@@ -23,6 +23,10 @@ enum EngineTuning {
         "HV_STATS": "0",       // detailed CPU/MMU profiling adds work per event; opt in via henge-env.txt
     ]
 
+    static func lock120Active(_ d: UserDefaults = .standard) -> Bool {
+        d.bool(forKey: lock120Key) && Device.maxDisplayRefreshHz >= 120
+    }
+
     static func apply(defaults d: UserDefaults = .standard, documents: URL? = nil) {
         var env = defaults
 #if os(iOS)
@@ -32,7 +36,7 @@ enum EngineTuning {
 #else
         env["HV_COMPACT_JIT_METADATA"] = d.bool(forKey: compactJitMetadataKey) ? "1" : "0"
 #endif
-        let locked = d.bool(forKey: lock120Key) && Device.maxDisplayRefreshHz >= 120
+        let locked = lock120Active(d)
         let requested = locked ? 120 : (d.object(forKey: refreshKey) as? Int) ?? Device.maxDisplayRefreshHz
         env["HV_HZ"] = String(requested)
         if (d.object(forKey: superblocksKey) as? Bool) ?? true { env["HV_SUPERBLOCKS"] = "1" } else { unsetenv("HV_SUPERBLOCKS") }
@@ -65,6 +69,8 @@ enum EngineTuning {
         // Apply the display limit after file overrides too.
         let hz = Int(env["HV_HZ"] ?? "") ?? 60
         env["HV_LOCK_120"] = locked ? "1" : "0"
+        // Only guests subscribing to timing events will receive them.
+        env["HV_PVG_VBLANK"] = locked ? "1" : (env["HV_PVG_VBLANK"] ?? "0")
         env["HV_HZ"] = locked ? "120" : String(min([30, 60, 120].contains(hz) ? hz : 60, Device.maxDisplayRefreshHz))
         for (k, v) in env.sorted(by: { $0.key < $1.key }) {
             setenv(k, v, 1)

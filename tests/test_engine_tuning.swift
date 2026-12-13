@@ -54,10 +54,13 @@ struct EngineTuningTests {
         EngineTuning.apply(defaults: preferences, documents: documents)
         let supported = Device.maxDisplayRefreshHz >= 120
         expect(environment("HV_LOCK_120") == (supported ? "1" : "0"), "Panel support")
+        expect(EngineTuning.lock120Active(preferences) == supported, "Host and guest request the same lock")
+        expect(environment("HV_PVG_VBLANK") == (supported ? "1" : "0"), "Guest timing enabled for lock")
         expect(environment("HV_HZ") == (supported ? "120" : "30"), "Temporary refresh override")
         preferences.set(false, forKey: EngineTuning.lock120Key)
         EngineTuning.apply(defaults: preferences, documents: documents)
         expect(environment("HV_LOCK_120") == "0", "Clear previous session lock")
+        expect(environment("HV_PVG_VBLANK") == "0", "Clear previous session timing")
         expect(environment("HV_HZ") == "30", "Respect power saving preference")
         expect(environment("HV_STATS") == "0", "Interactive sessions do not profile hot CPU paths by default")
         expect(environment("HV_SYNC_WAIT") == "2", "Adaptive wait policy")

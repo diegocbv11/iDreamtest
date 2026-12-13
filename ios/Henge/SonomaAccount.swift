@@ -7,6 +7,8 @@ import CryptoKit
 enum SonomaAccount {
     static func available(os: String?) -> Bool {
         guard let os, !os.isEmpty else { return true } // Imported Mac without a release label.
+        let version = os.split(separator: " ").last.map(String.init) ?? ""
+        if version == "27.2" || version.hasPrefix("27.2.") || os.hasPrefix("macOS 27.2 ") { return true }
         return os.localizedCaseInsensitiveContains("Sonoma") || os == "macOS 14" || os.hasPrefix("macOS 14.")
     }
 
@@ -16,14 +18,14 @@ enum SonomaAccount {
     set -eu
     umask 077
     case "$(/usr/bin/sw_vers -productVersion)" in
-        14.*) ;;
-        *) echo "Somente para macOS Sonoma 14."; exit 1 ;;
+        14.*) base=.iDream-Sonoma-Backup ;;
+        27.2|27.2.*) base=.iDream-27.2-Backup ;;
+        *) echo "Somente para macOS Sonoma 14 ou macOS 27.2."; exit 1 ;;
     esac
     [ "$(/usr/bin/id -u)" != 0 ] || { echo "Use sua conta normal, sem sudo."; exit 1; }
     case "$1" in refresh|restore) ;; *) exit 1 ;; esac
     cd "$HOME/Library/Caches" || exit 1
     [ ! -L "$HOME/Library/Caches" ] && [ ! -L CloudKit ] || exit 1
-    base=.iDream-Sonoma-Backup
     [ ! -L "$base" ] || exit 1
     setname="$1"
     if [ "$setname" = refresh ]; then
@@ -50,7 +52,7 @@ enum SonomaAccount {
     if [ "$setname" = refresh ]; then
         /bin/mkdir "$base"
     else
-        newer=$(/usr/bin/mktemp -d .iDream-Sonoma-New.XXXXXX)
+        newer=$(/usr/bin/mktemp -d "${base%-Backup}-New.XXXXXX")
     fi
     for cache in "$@"; do
         name="${cache##*/}"
@@ -93,10 +95,10 @@ enum SonomaAccount {
             case .connection:
                 // curl -q ignores any user curlrc (including cookies and custom headers).
                 // Never follow redirects, skip TLS checks or submit credentials.
-                return #"/bin/date -u; for h in account.apple.com www.icloud.com; do echo "$h"; /usr/bin/curl -q -sSI -o /dev/null --max-time 12 -w 'HTTPS %{http_code}\n' "https://$h/"; done"#
+                return #"/bin/date -u; for h in account.apple.com idmsa.apple.com setup.icloud.com www.icloud.com; do echo "$h"; /usr/bin/curl -q -sSI -o /dev/null --connect-timeout 5 --max-time 12 -w 'HTTPS %{http_code}\n' "https://$h/"; done"#
             case .errors:
                 // Only print an allowlisted error family and its integer value.
-                return #"(/usr/bin/log show --last 3m --style compact --predicate 'process IN {"akd","accountsd","appleaccountd","cloudd"}' 2>/dev/null | "# + Self.filter + ")"
+                return #"(/usr/bin/log show --last 3m --style compact --predicate 'process IN {"akd","accountsd","appleaccountd","cloudd","apsd","AppleIDAuthAgent"}' 2>/dev/null | "# + Self.filter + ")"
             }
         }
 
