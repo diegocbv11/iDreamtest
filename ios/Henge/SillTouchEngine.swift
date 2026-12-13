@@ -99,10 +99,9 @@ final class SillTouchEngine {
         return max(0.2, 0.2 + (value - 0.2) * 0.625)
     }
     private var scrollRemainder = CGPoint.zero
-    private var scrollOffset = CGPoint.zero
     private var lastScrollTime: TimeInterval?
 
-    // Filter only contact translation. Keep fractional motion across samples,
+    // Single-finger direct scrolling. Keep fractional motion across samples,
     // with no timer, delayed events or residual motion after a direction change.
     private func scrollDelta(_ dx: CGFloat, _ dy: CGFloat, factor: Double, time: TimeInterval) -> CGPoint {
         if factor >= 1 { return CGPoint(x: dx, y: dy) }
@@ -119,6 +118,97 @@ final class SillTouchEngine {
         let y = filtered(dy, scrollRemainder.y)
         scrollRemainder = CGPoint(x: x.1, y: y.1)
         return CGPoint(x: x.0, y: y.0)
+    }
+
+    // Anchor a pair when the second finger lands. UIKit can report just one
+    // changed contact, so always use the two tracked positions for its center.
+    private struct TwoFingerMotion {
+        let first: CGPoint
+        let second: CGPoint
+        let origin: CGPoint
+        let startTime: TimeInterval
+        var center: CGPoint
+        var time: TimeInterval
+        var translation = CGPoint.zero
+        var velocity = CGPoint.zero
+        var engaged = false
+        var pinch = false
+
+        init(_ a: CGPoint, _ b: CGPoint, time: TimeInterval) {
+            first = a
+            second = b
+            origin = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            center = origin
+            startTime = time
+            self.time = time
+        }
+
+        // Bound only fast motion in the guest sensor's units. A soft knee
+        // preserves normal travel and still distinguishes faster flicks.
+        // Never carry excess distance into the next sample or into a lift.
+        mutating func move(_ a: CGPoint, _ b: CGPoint, at timestamp: TimeInterval,
+                           scale: CGFloat, factor: Double, allowPinch: Bool) -> CGPoint? {
+            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            let dx = mid.x - center.x, dy = mid.y - center.y
+            let distance = hypot(dx, dy)
+            if !engaged {
+                let separation = hypot((a.x - b.x) - (first.x - second.x),
+                                       (a.y - b.y) - (first.y - second.y)) / 2
+                // Lock parallel swipes to a fixed span. Opposing motion still
+                // goes to the Mac as raw contacts for pinch and rotation.
+                let divergent = allowPinch && separation > distance * 1.15
+                guard (divergent ? separation : distance) >= 4 else { return nil }
+                pinch = divergent
+                engaged = true
+            }
+            // Keep the last published center across split or duplicate samples.
+            // The USB report clock has millisecond resolution.
+            let elapsed = timestamp - time
+            guard elapsed >= 0.003 else { return nil }
+            center = mid
+            time = timestamp
+            if pinch { return .zero }
+            guard distance > 0 else {
+                velocity = .zero
+                return nil
+            }
+
+            let dt = CGFloat(min(elapsed, 1.0 / 30))
+            let speed = distance * scale / dt
+            let excess = max(0, speed - 4200)
+            let limited = min(speed, 4200) + excess / (1 + excess / 5800)
+            let gain = CGFloat(min(1, max(0.2, factor))) * limited / speed
+            let weight = CGFloat(exp(-elapsed / 0.007))
+            func smooth(_ value: CGFloat, previous: CGFloat) -> CGFloat {
+                // Start and reverse immediately. Don't let a fast sample drag
+                // the following slow adjustment along with it.
+                guard value * previous > 0 else { return value }
+                let mixed = value + (previous - value) * weight
+                return abs(mixed) > abs(value) * 1.5 ? value * 1.5 : mixed
+            }
+            velocity = CGPoint(x: smooth(dx * gain / dt, previous: velocity.x),
+                               y: smooth(dy * gain / dt, previous: velocity.y))
+            let delta = CGPoint(x: velocity.x * dt, y: velocity.y * dt)
+            translation.x += delta.x
+            translation.y += delta.y
+            return delta
+        }
+
+        func position(_ index: Int) -> CGPoint {
+            let start = index == 0 ? first : second
+            return CGPoint(x: start.x + translation.x, y: start.y + translation.y)
+        }
+    }
+
+    private var pair: TwoFingerMotion?
+    private var pairMoved = false
+
+    private static func sensorScale(_ size: CGSize) -> CGFloat {
+        min(CGFloat(sensorW) / max(size.width, 1), CGFloat(sensorH) / max(size.height, 1))
+    }
+
+    private static func wheelSpeed(_ speed: Double) -> CGFloat {
+        CGFloat(min(max(speed / 0.3, 0.5), 2.5))
     }
 
     private var wheelX: CGFloat = 0.5
@@ -143,7 +233,7 @@ final class SillTouchEngine {
     static func sensorPoint(location p: CGPoint, in size: CGSize) -> (x: Int32, y: Int32) {
         let w = max(Double(size.width), 1.0)
         let h = max(Double(size.height), 1.0)
-        let scale = min(Double(sensorW) / w, Double(sensorH) / h)
+        let scale = Double(sensorScale(size))
         let x = (Double(p.x) - w / 2.0) * scale + Double(sensorW) / 2.0
         let y = (Double(p.y) - h / 2.0) * scale + Double(sensorH) / 2.0
         return (
@@ -213,8 +303,7 @@ final class SillTouchEngine {
         for sample in uniqueNew {
             guard let id = freeIds.min() else { break }
             freeIds.remove(id)
-            let adjusted = CGPoint(x: sample.location.x + scrollOffset.x, y: sample.location.y + scrollOffset.y)
-            let pt = Self.sensorPoint(location: adjusted, in: viewSize)
+            let pt = Self.sensorPoint(location: sample.location, in: viewSize)
             fingers.append(
                 Finger(
                     token: sample.token,
@@ -230,6 +319,16 @@ final class SillTouchEngine {
             if emitHidDown {
                 actions.append(.hidTouch(id: id, phase: 0, x: pt.x, y: pt.y, tsMs: Self.ms(sample.timestamp)))
             }
+        }
+        if fingers.count == 2 && !uniqueNew.isEmpty && !threeFingerTracking && !fourFingerSuppressed {
+            let start = uniqueNew.map(\.timestamp).max() ?? now
+            pair = TwoFingerMotion(fingers[0].lastPoint, fingers[1].lastPoint, time: start)
+            if mode == .trackpad && trackpadHidEngaged {
+                // A new contact can replace one that lifted during a scroll.
+                beginPairContacts(in: viewSize, tsMs: Self.ms(start), actions: &actions)
+            }
+        } else if fingers.count > 2 {
+            pair = nil
         }
         mostFingers = max(mostFingers, fingers.count)
 
@@ -326,6 +425,7 @@ final class SillTouchEngine {
         guard !samples.isEmpty else { return ([], false, false) }
         var actions: [SillTouchAction] = []
         let tsMs = Self.ms(frameTimestamp)
+        if let pair, frameTimestamp < pair.time { return ([], true, false) }
         var hidMoved = false
         var moveDxSum: CGFloat = 0
         var moveDySum: CGFloat = 0
@@ -333,8 +433,9 @@ final class SillTouchEngine {
 
         for sample in samples {
             guard let idx = fingers.firstIndex(where: { $0.token == sample.token }) else { continue }
-            let dx = sample.location.x - sample.previousLocation.x
-            let dy = sample.location.y - sample.previousLocation.y
+            let previous = pair == nil ? sample.previousLocation : fingers[idx].lastPoint
+            let dx = sample.location.x - previous.x
+            let dy = sample.location.y - previous.y
             fingers[idx].lastPoint = sample.location
             travelled += hypot(dx, dy)
             moveDxSum += dx
@@ -348,9 +449,44 @@ final class SillTouchEngine {
             return (actions, true, cancelFourHold)
         }
 
+        if mostFingers == 2 {
+            // Once either finger lifts, ignore the trailing contact until
+            // another finger joins it or the entire gesture ends.
+            guard fingers.count == 2, matchedCount > 0, pair != nil else { return ([], true, false) }
+            let speed = mode == .directPointer ? Self.wheelSpeed(scrollSpeed) : 1
+            let delta = pair?.move(fingers[0].lastPoint, fingers[1].lastPoint, at: frameTimestamp,
+                                   scale: Self.sensorScale(viewSize) * speed,
+                                   factor: scrollFactor, allowPinch: mode == .trackpad)
+            if pair?.engaged == true { pairMoved = true }
+            guard let delta, let pair else { return ([], true, false) }
+            if mode == .trackpad {
+                if !trackpadHidEngaged {
+                    trackpadHidEngaged = true
+                    beginPairContacts(in: viewSize, tsMs: Self.ms(pair.startTime), actions: &actions)
+                }
+                for idx in fingers.indices {
+                    let location = pair.pinch ? fingers[idx].lastPoint : pair.position(idx)
+                    let pt = Self.sensorPoint(location: location, in: viewSize)
+                    if pt == fingers[idx].lastSensor { continue }
+                    fingers[idx].lastSensor = pt
+                    actions.append(.hidTouch(id: fingers[idx].id, phase: 1, x: pt.x, y: pt.y, tsMs: tsMs))
+                    hidMoved = true
+                }
+                if hidMoved { actions.append(.hidTouchFrame(tsMs: tsMs)) }
+            } else {
+                if !directScrolling {
+                    directLastAbs = Self.absolutePoint(location: pair.origin, in: screenRect, fallbackSize: viewSize)
+                    actions.append(.absolutePointer(x: directLastAbs.x, y: directLastAbs.y, buttons: 0))
+                }
+                appendSyntheticScrollMove(dx: delta.x, dy: delta.y, scrollSpeed: scrollSpeed,
+                                          reverseScrolling: reverseScrolling, tsMs: tsMs,
+                                          viewSize: viewSize, actions: &actions)
+            }
+            return (actions, true, false)
+        }
+
         if mode == .trackpad {
-            let engageSlop = fingers.count >= 2 ? Self.twoFingerHidEngageSlop : Self.oneFingerHidEngageSlop
-            if !trackpadHidEngaged && !threeFingerTracking && !holdingDrag && travelled >= engageSlop {
+            if !trackpadHidEngaged && !threeFingerTracking && !holdingDrag && travelled >= Self.oneFingerHidEngageSlop {
                 trackpadHidEngaged = true
                 for idx in fingers.indices where !fingers[idx].hidDown {
                     fingers[idx].hidDown = true
@@ -360,18 +496,9 @@ final class SillTouchEngine {
             }
 
             if trackpadHidEngaged && !threeFingerTracking {
-                let scrolling = fingers.count == 2 && scrollFactor < 1
-                if scrolling {
-                    let dx = moveDxSum / 2, dy = moveDySum / 2
-                    let delta = scrollDelta(dx, dy, factor: scrollFactor, time: frameTimestamp)
-                    scrollOffset.x += delta.x - dx
-                    scrollOffset.y += delta.y - dy
-                }
                 for idx in fingers.indices where fingers[idx].hidDown {
-                    if !scrolling && !samples.contains(where: { $0.token == fingers[idx].token }) { continue }
-                    let raw = fingers[idx].lastPoint
-                    let location = CGPoint(x: raw.x + scrollOffset.x, y: raw.y + scrollOffset.y)
-                    let pt = Self.sensorPoint(location: location, in: viewSize)
+                    if !samples.contains(where: { $0.token == fingers[idx].token }) { continue }
+                    let pt = Self.sensorPoint(location: fingers[idx].lastPoint, in: viewSize)
                     fingers[idx].lastSensor = pt
                     actions.append(.hidTouch(id: fingers[idx].id, phase: 1, x: pt.x, y: pt.y, tsMs: tsMs))
                     hidMoved = true
@@ -441,32 +568,13 @@ final class SillTouchEngine {
                     actions: &actions
                 )
             }
-        } else if fingers.count == 2 && matchedCount > 0 {
-            let mid = CGPoint(
-                x: (fingers[0].lastPoint.x + fingers[1].lastPoint.x) * 0.5,
-                y: (fingers[0].lastPoint.y + fingers[1].lastPoint.y) * 0.5
-            )
-            directLastAbs = Self.absolutePoint(location: mid, in: screenRect, fallbackSize: viewSize)
-            if directMovedPastSlop {
-                let delta = scrollDelta(moveDxSum / CGFloat(matchedCount), moveDySum / CGFloat(matchedCount),
-                                        factor: scrollFactor, time: frameTimestamp)
-                appendSyntheticScrollMove(
-                    dx: delta.x,
-                    dy: delta.y,
-                    scrollSpeed: scrollSpeed,
-                    reverseScrolling: reverseScrolling,
-                    tsMs: tsMs,
-                    viewSize: viewSize,
-                    actions: &actions
-                )
-            }
         }
 
         return (actions, cancelHold, false)
     }
 
     func fireHoldTimer() -> [SillTouchAction] {
-        guard !fourFingerSuppressed, !threeFingerTracking, fingers.count == 1 else {
+        guard !fourFingerSuppressed, !threeFingerTracking, fingers.count == 1, mostFingers == 1 else {
             return []
         }
         if mode == .directPointer {
@@ -521,28 +629,32 @@ final class SillTouchEngine {
             guard let finger = fingers.first(where: { $0.token == sample.token }) else { continue }
             // Count only a genuine missed swipe, not normal finger lift jitter.
             let distance = hypot(sample.location.x - finger.lastPoint.x, sample.location.y - finger.lastPoint.y)
-            if distance >= 24 { travelled += distance }
+            if distance >= 24 || (mostFingers == 2 && distance >= Self.twoFingerHidEngageSlop / 2) {
+                travelled += distance
+            }
         }
-        var liftedContacts: [(id: Int32, x: Int32, y: Int32)] = []
-        var removedAny = false
+        guard fingers.contains(where: { tokenSet.contains($0.token) }) else { return ([], false, false) }
+        var actions: [SillTouchAction] = []
+        if pair != nil {
+            // Close both contacts on the first lift, at their last reported
+            // positions. Never replay a raw lift sample as a fast final move.
+            liftActiveHidContacts(tsMs: tsMs, actions: &actions)
+            finishSyntheticScroll(tsMs: tsMs, actions: &actions)
+            trackpadHidEngaged = false
+            pair = nil
+        }
+        var lifted = false
         fingers.removeAll { finger in
             guard tokenSet.contains(finger.token) else { return false }
-            removedAny = true
             freeIds.insert(finger.id)
             if finger.hidDown {
-                liftedContacts.append((id: finger.id, x: finger.lastSensor.x, y: finger.lastSensor.y))
+                let pt = finger.lastSensor
+                actions.append(.hidTouch(id: finger.id, phase: 2, x: pt.x, y: pt.y, tsMs: tsMs))
+                lifted = true
             }
             return true
         }
-        guard removedAny else { return ([], false, false) }
-
-        var actions: [SillTouchAction] = []
-        if !liftedContacts.isEmpty {
-            for contact in liftedContacts {
-                actions.append(.hidTouch(id: contact.id, phase: 2, x: contact.x, y: contact.y, tsMs: tsMs))
-            }
-            actions.append(.hidTouchFrame(tsMs: tsMs))
-        }
+        if lifted { actions.append(.hidTouchFrame(tsMs: tsMs)) }
 
         guard fingers.isEmpty else {
             let cancelFourHold = fourFingerSuppressed && fingers.count < 4
@@ -576,7 +688,7 @@ final class SillTouchEngine {
                     actions.append(.mouseButton(button: 0, down: false))
                     actions.append(.hapticLight)
                     recordTap(at: startPoint, absPt: directAnchorAbs, button: 0, now: now)
-                } else if mostFingers == 2 && travelled < Self.twoFingerHidEngageSlop {
+                } else if mostFingers == 2 && !pairMoved && travelled < Self.twoFingerHidEngageSlop {
                     actions.append(.mouseButton(button: 1, down: true))
                     actions.append(.mouseButton(button: 1, down: false))
                     actions.append(.hapticLight)
@@ -605,7 +717,7 @@ final class SillTouchEngine {
                     actions.append(.absolutePointer(x: clickPt.x, y: clickPt.y, buttons: 0))
                     actions.append(.hapticLight)
                     recordTap(at: startPoint, absPt: clickPt, button: 0, now: now)
-                } else if mostFingers == 2 && travelled < Self.twoFingerHidEngageSlop {
+                } else if mostFingers == 2 && !pairMoved && travelled < Self.twoFingerHidEngageSlop {
                     actions.append(.absolutePointer(x: directLastAbs.x, y: directLastAbs.y, buttons: 2))
                     actions.append(.absolutePointer(x: directLastAbs.x, y: directLastAbs.y, buttons: 0))
                     actions.append(.hapticLight)
@@ -685,7 +797,8 @@ final class SillTouchEngine {
 
     private func resetGestureState(now: TimeInterval) {
         scrollRemainder = .zero
-        scrollOffset = .zero
+        pair = nil
+        pairMoved = false
         lastScrollTime = nil
         gestureStart = now
         travelled = 0
@@ -706,6 +819,16 @@ final class SillTouchEngine {
         wheelY = 0.5
         moveRemX = 0
         moveRemY = 0
+    }
+
+    private func beginPairContacts(in size: CGSize, tsMs: UInt32, actions: inout [SillTouchAction]) {
+        guard let pair else { return }
+        for idx in fingers.indices where !fingers[idx].hidDown {
+            let pt = Self.sensorPoint(location: idx == 0 ? pair.first : pair.second, in: size)
+            fingers[idx].lastSensor = pt
+            fingers[idx].hidDown = true
+            actions.append(.hidTouch(id: fingers[idx].id, phase: 0, x: pt.x, y: pt.y, tsMs: tsMs))
+        }
     }
 
     private func liftActiveHidContacts(tsMs: UInt32, actions: inout [SillTouchAction]) {
@@ -758,21 +881,27 @@ final class SillTouchEngine {
         actions: inout [SillTouchAction]
     ) {
         guard dx != 0 || dy != 0 else { return }
-        let w = max(viewSize.width, 1)
-        let h = max(viewSize.height, 1)
-        let scale = min(CGFloat(Self.sensorW) / w, CGFloat(Self.sensorH) / h)
-        let speed = CGFloat(min(max(scrollSpeed / 0.3, 0.5), 2.5))
+        let scale = Self.sensorScale(viewSize)
+        let speed = Self.wheelSpeed(scrollSpeed)
         let way: CGFloat = reverseScrolling ? -1.0 : 1.0
         let sdx = dx * speed * way
         let sdy = dy * speed * way
         if !directScrolling {
             directScrolling = true
-            wheelX = 0.5
-            wheelY = 0.5
+            // Start the pair near the physical contact so a long slow swipe
+            // still has room beyond the middle of the virtual sensor.
+            if let pair {
+                let point = Self.sensorPoint(location: pair.origin, in: viewSize)
+                wheelX = 0.5 + way * (CGFloat(point.x) / CGFloat(Self.sensorW) - 0.5) * 0.89
+                wheelY = 0.5 + way * (CGFloat(point.y) / CGFloat(Self.sensorH) - 0.5) * 0.98
+            } else {
+                wheelX = 0.5
+                wheelY = 0.5
+            }
             let lx = Int32(((wheelX - 0.045) * CGFloat(Self.sensorW)).rounded())
             let rx = Int32(((wheelX + 0.045) * CGFloat(Self.sensorW)).rounded())
             let cy = Int32((wheelY * CGFloat(Self.sensorH)).rounded())
-            let startTs = Self.ms(gestureStart)
+            let startTs = Self.ms(pair?.startTime ?? gestureStart)
             actions.append(.hidTouch(id: 9, phase: 0, x: lx, y: cy, tsMs: startTs))
             actions.append(.hidTouch(id: 10, phase: 0, x: rx, y: cy, tsMs: startTs))
         }

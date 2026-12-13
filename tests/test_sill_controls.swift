@@ -186,9 +186,108 @@ struct SillControlsTests {
                 expect(input.activeFingerCount == 0, "No stuck contact")
             }
             let travel = scrollTravel(mode, 2, 1, endY: 10)
-            let expected = SillTouchEngine.sensorPoint(location: CGPoint(x: 440, y: 10), in: viewSize)
-            expect(abs(travel - (SillTouchEngine.sensorH / 2 - expected.y)) <= 1, "100% restores full displacement")
+            expect(travel > 0 && travel <= 200, "Even a 340pt flick in 20ms stays within the sensor speed bound")
+            let expected = SillTouchEngine.sensorPoint(location: CGPoint(x: 440, y: 342), in: viewSize)
+            let gentle = scrollTravel(mode, 2, 1, endY: 342)
+            expect(abs(gentle - (SillTouchEngine.sensorH / 2 - expected.y)) <= 1, "100% keeps normal travel 1:1")
         }
+
+        // Two-finger swipes use the trackpad's sample clock in both modes.
+        func movePair(_ engine: SillTouchEngine, _ contacts: [SillTouchSample], at t: Double,
+                      factor: Double = 1, speed: Double = 0.3, reverse: Bool = false,
+                      clicks: Bool = true, size: CGSize = CGSize(width: 1000, height: 700)) -> [SillTouchAction] {
+            engine.touchesMoved(contacts, viewSize: size, tapsClick: clicks, pointerSpeed: 1,
+                                scrollSpeed: speed, reverseScrolling: reverse,
+                                frameTimestamp: t, scrollFactor: factor).actions
+        }
+        func ys(_ actions: [SillTouchAction], phase: Int32 = 1) -> [Int32] {
+            actions.compactMap {
+                if case let .hidTouch(_, p, _, y, _) = $0, p == phase { return y }
+                return nil
+            }
+        }
+        func two(_ y: CGFloat) -> [SillTouchSample] { [sample(0, y), sample(1, y)] }
+        let middle = SillTouchEngine.sensorH / 2
+        for mode in [TrackpadTouchMode.trackpad, .directPointer] {
+            let input = SillTouchEngine(mode: mode)
+            _ = input.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
+            expect(movePair(input, two(348), at: 1.01).isEmpty, "Tap jitter stays below the scroll threshold")
+            let first = movePair(input, two(346), at: 1.02)
+            let small = ys(first)
+            expect(small.count == 2 && small[0] == small[1] && abs(middle - small[0] - 30) <= 1,
+                   "A short swipe includes its initial travel and moves both contacts together")
+            if mode == .directPointer {
+                let target = SillTouchEngine.absolutePoint(location: CGPoint(x: 480, y: 350),
+                                                          in: .zero, fallbackSize: viewSize)
+                expect(first.first == .absolutePointer(x: target.x, y: target.y, buttons: 0),
+                       "Target the app beneath the two fingers before the first scroll")
+            }
+            let partial = movePair(input, [sample(1, 338)], at: 1.04)
+            let half = ys(partial)
+            expect(half.count == 2 && half[0] == half[1] && abs(middle - half[0] - 59) <= 1,
+                   "A lone update moves the pair by half the distance without a false pinch")
+            expect(movePair(input, [sample(0, 338)], at: 1.04).isEmpty, "No second report with the same timestamp")
+            expect(movePair(input, two(600), at: 1.03).isEmpty, "Stale samples cannot fling the page")
+            let joined = ys(movePair(input, two(336), at: 1.06))
+            expect(joined.count == 2 && abs(middle - joined[0] - 104) <= 2,
+                   "Split samples and stale previousLocation do not lose or double-count travel")
+            let reverse = ys(movePair(input, two(339), at: 1.07))
+            expect(reverse.count == 2 && joined.count == 2 && reverse[0] > joined[0],
+                   "A direction change takes effect in the very next frame")
+            let end = input.touchesEnded([1], finalSamples: [sample(1, 50)], tapsClick: true, tsMs: 1080, now: 1.08)
+            expect(ys(end.actions, phase: 2) == reverse && ys(end.actions).isEmpty,
+                   "First lift releases both contacts at their last reported position")
+            expect(input.fireHoldTimer().isEmpty && !input.directScrolling, "No stale hold or synthetic contact after lift")
+            expect(movePair(input, [sample(0, 300)], at: 1.09).isEmpty, "Trailing finger cannot drag the pointer")
+            _ = input.touchesBegan([sample(2, 300)], viewSize: viewSize, tapsClick: true, now: 1.10)
+            let resumed = movePair(input, [sample(2, 306), sample(0, 306)], at: 1.12)
+            expect(ys(resumed, phase: 0).count == 2 && ys(resumed).count == 2, "Replacing a finger starts a fresh pair")
+            let cancel = input.cancelAll(tsMs: 1140)
+            expect(ys(cancel.actions, phase: 2).count == 2 && !hasClick(cancel.actions), "Cancel releases the pair without clicking")
+            _ = input.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
+            let missed = input.touchesEnded([0, 1], finalSamples: two(338), tapsClick: true, tsMs: 1020, now: 1.02)
+            expect(!hasClick(missed.actions), "A quick swipe reported only on lift is not a right click")
+
+            for hz in [30, 60, 120] {
+                let slow = SillTouchEngine(mode: mode)
+                _ = slow.touchesBegan(two(350), viewSize: viewSize, tapsClick: false, now: 1)
+                var lastY = middle
+                var continuous = true
+                for frame in 1...hz {
+                    let t = Double(frame) / Double(hz)
+                    let positions = ys(movePair(slow, two(350 - 240 * CGFloat(t)), at: 1 + t, factor: 0.6, clicks: false))
+                    if let y = positions.first {
+                        continuous = continuous && positions.count == 2 && y < lastY
+                        lastY = y
+                    } else if frame > 2 { continuous = false }
+                }
+                expect(continuous && abs(middle - lastY - 1071) <= 2, "Slow travel is continuous and independent of sample rate")
+                let compact = CGSize(width: 560, height: 240)
+                let flick = SillTouchEngine(mode: mode)
+                _ = flick.touchesBegan(two(220), viewSize: compact, tapsClick: true, now: 1)
+                let jump = movePair(flick, two(5), at: 1 + 1 / Double(hz), speed: 1.5, reverse: true, size: compact)
+                let downs = ys(jump, phase: 0), moves = ys(jump)
+                expect(downs.count == 2 && moves.count == 2 && abs(downs[0] - moves[0]) <= 10000 / Int32(hz) + 1,
+                       "Fast movement on a compact surface is bounded in guest coordinates")
+                expect(downs.count == 2 && moves.count == 2 && (moves[0] > downs[0]) == (mode == .directPointer),
+                       "Natural scrolling retains its direction")
+            }
+            let long = SillTouchEngine(mode: mode)
+            _ = long.touchesBegan(two(665), viewSize: viewSize, tapsClick: true, now: 1)
+            var moving = true
+            var previousY = SillTouchEngine.sensorH
+            for i in 1...60 {
+                let points = ys(movePair(long, two(665 - CGFloat(i * 10)), at: 1 + Double(i) / 30))
+                moving = moving && points.count == 2 && points[0] < previousY
+                if let y = points.first { previousY = y }
+            }
+            expect(moving, "A long, slow drag still moves past the middle of the screen")
+        }
+
+        let zoom = SillTouchEngine(mode: .trackpad)
+        _ = zoom.touchesBegan(two(350), viewSize: viewSize, tapsClick: true, now: 1)
+        let spread = ys(movePair(zoom, [sample(0, 330), sample(1, 370)], at: 1.02))
+        expect(spread.count == 2 && spread[0] < middle && spread[1] > middle, "Opposing fingers still pinch")
         let engine = SillTouchEngine(mode: .trackpad)
         // 1-finger quick tap -> left click.
         let b1 = engine.touchesBegan(
