@@ -9,6 +9,7 @@
 
    Locks are accepted but not enforced: macOS only writes to a server that offers them, and there is one client. */
 #include "share.h"
+#include "field_focus.h"
 
 #include <copyfile.h>
 #include <dirent.h>
@@ -41,6 +42,13 @@ static char agent_path[PATH_MAX];
 /* Same lifetime as the process-wide share listener. The guest cannot
    replace the bundled tool through the writable shared directory. */
 static pthread_mutex_t tool_mu = PTHREAD_MUTEX_INITIALIZER;
+static const char *focus_path;
+void hv_field_helper(const char *archive) {
+    pthread_mutex_lock(&tool_mu);
+    if (!focus_path && archive) focus_path = strdup(archive);
+    pthread_mutex_unlock(&tool_mu);
+}
+
 static const char *sonoma_tool;
 void hv_share_register_sonoma_tool(const char *text) {
     pthread_mutex_lock(&tool_mu);
@@ -687,9 +695,9 @@ static const char unlighten_script[] =
     "echo 'Back as it was, apart from the wallpaper (System Settings, Wallpaper).'\n"
     "echo 'Log out and back in (or restart) for all of it to take effect.'\n";
 
-static int serve_agent(Conn *c, Request *r) {
+static int serve_agent(Conn *c, Request *r, const char *file) {
     if (body_discard(c, r) != 0) return -1;
-    int fd = agent_path[0] ? open(agent_path, O_RDONLY) : -1;
+    int fd = file && file[0] ? open(file, O_RDONLY) : -1;
     struct stat st;
     if (fd < 0 || fstat(fd, &st) != 0) {
         if (fd >= 0) close(fd);
@@ -771,6 +779,22 @@ static int location_get(Conn *c, Request *r) {
 
 static int serve_henge(Conn *c, Request *r) {
     const char *what = r->path + strlen("/.henge/");
+    if (!strcmp(what, "DuoFocus.zip") && !strcmp(r->method, "GET")) {
+        pthread_mutex_lock(&tool_mu);
+        const char *file = focus_path;
+        pthread_mutex_unlock(&tool_mu);
+        return serve_agent(c, r, file);
+    }
+    if (!strcmp(what, "field") && !strcmp(r->method, "PUT")) {
+        if (r->length != 0 || r->chunked) {
+            r->close = 1;
+            return respond_empty(c, r, 400, "Bad Request");
+        }
+        char reply[17];
+        int status = hv_field_exchange(r->query, reply);
+        if (status == 200) return respond(c, r, 200, "OK", "Cache-Control: no-store\r\n", reply, 16);
+        return respond_empty(c, r, status, status == 204 ? "No Content" : "Conflict");
+    }
     if (!strcmp(what, "sonoma") && !strcmp(r->method, "GET")) {
         if (body_discard(c, r) != 0) return -1;
         pthread_mutex_lock(&tool_mu);
@@ -788,7 +812,7 @@ static int serve_henge(Conn *c, Request *r) {
         const char *s = what[0] == 'l' ? lighten_script : unlighten_script;
         return respond(c, r, 200, "OK", "Content-Type: text/plain\r\n", s, strlen(s));
     }
-    if (!strcmp(what, "agent") && !strcmp(r->method, "GET")) return serve_agent(c, r);
+    if (!strcmp(what, "agent") && !strcmp(r->method, "GET")) return serve_agent(c, r, agent_path);
     if (!strcmp(what, "clipboard") && !strcmp(r->method, "GET")) return clipboard_get(c, r);
     if (!strcmp(what, "clipboard") && !strcmp(r->method, "PUT")) return clipboard_put(c, r);
     if (!strcmp(what, "location") && !strcmp(r->method, "GET")) return location_get(c, r);

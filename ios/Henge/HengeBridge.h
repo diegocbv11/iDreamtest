@@ -4,3 +4,5 @@
 #include "Native/HuskRPPairing.h"
 #include "hvsparse.h"
 #include "ipsw_validate.h"
+
+#include "field_focus.h"

@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+int hv_field_exchange(const char *tag, char reply[17]);
+
 /* What the Mac and the device share: a folder and the clipboard (see share.c). The guest reaches this
    at HV_SHARE_ADDR, port 80, which the network hands to the Unix socket. Returns 0, or -1 if the socket
    can't be made. agent is the gzipped helper that runs inside macOS, served to the guest; it may be NULL. */
