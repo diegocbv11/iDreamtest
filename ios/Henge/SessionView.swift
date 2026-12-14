@@ -45,6 +45,7 @@ struct SessionView: View {
     @AppStorage(HardwareMouse.scrollSpeedKey) private var scrollSpeed = 0.3
     @AppStorage(TrackpadTouchMode.storageKey) private var touchModeRaw = TrackpadTouchMode.trackpad.rawValue
 
+    @State private var sessionTouch: TrackpadTouchMode?
     @State private var keyboard: SessionHUDPolicy.KeyboardPresentation = .none
     @StateObject private var sillKeyboard = SillKeyboardController()
     @State private var zoomed = false
@@ -101,7 +102,9 @@ struct SessionView: View {
 
 
     private var touchMode: TrackpadTouchMode {
-        TrackpadTouchMode(rawValue: touchModeRaw) ?? .trackpad
+        keyboardMode.input(phone: !Device.isPad, docked: docked,
+                           saved: TrackpadTouchMode(rawValue: touchModeRaw) ?? .trackpad,
+                           choice: sessionTouch)
     }
 
     private var systemIMEBinding: Binding<Bool> {
@@ -434,7 +437,7 @@ struct SessionView: View {
         .onChange(of: scrollSpeed) { value in HardwareMouse.shared.updateScrollSpeed(value) }
         .onChange(of: cursorScale) { _ in applyCursor() }
         .onChange(of: sharpCursor) { _ in applyCursor() }
-        .onChange(of: touchModeRaw) { _ in applyCursor() }
+        .onChange(of: touchMode) { _ in cancelField(); applyCursor() }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             if !Device.isPad && cleanScreen { controlsHidden = true }
@@ -756,7 +759,11 @@ struct SessionView: View {
 
     private func selectTouchMode(_ mode: TrackpadTouchMode) {
         guard touchMode != mode else { return }
-        touchModeRaw = mode.rawValue
+        if keyboardMode.usesSessionTouch(phone: !Device.isPad, docked: docked) {
+            sessionTouch = mode
+        } else {
+            touchModeRaw = mode.rawValue
+        }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -1201,6 +1208,7 @@ struct SessionView: View {
         networkNotice = ""
         renewingNetwork = false
         zoomed = false
+        sessionTouch = nil
         controlsHidden = !Device.isPad && cleanScreen
         cancelField()
         keyboard = docked ? .sill : .none

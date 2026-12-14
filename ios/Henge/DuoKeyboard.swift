@@ -12,7 +12,7 @@ struct DuoKeyboardOptions: View {
         Toggle("Abrir teclado ao tocar em campos", isOn: selection(.fields))
             .disabled(mode == .floating)
         Text(mode == .floating
-             ? "Arraste o botão para mudar de lugar. O toque em campos fica desativado enquanto o botão estiver ativo."
+             ? "O Mac inicia com toque direto. Toque com quatro dedos para mudar para o mouse. Arraste o botão para movê-lo. O botão fica oculto no modo mesa."
              : "Para detectar campos, instale o DuoFocus no Mac virtual em Detalhes › Teclado. Use quatro dedos para mostrar a barra. Os dois atalhos ficam suspensos no modo mesa.")
             .font(.footnote).foregroundStyle(.secondary)
     }
@@ -40,7 +40,7 @@ struct DuoFocusSetup: View {
 
     var body: some View {
         Section("Teclado") {
-            LabeledContent("DuoFocus", value: connected ? "Conectado" : "Aguardando o Mac")
+            LabeledContent("DuoFocus", value: connected ? "Conectado" : "Aguardando o Mac e a autorização")
             Text("No Terminal do Mac virtual, execute o comando abaixo uma vez. Ele abre o auxiliar em ~/Applications. Autorize DuoFocus em Privacidade e Segurança › Acessibilidade. No ícone do teclado do Mac, marque “Abrir ao iniciar sessão” para usar após reiniciar.")
             Text(DuoField.install).font(.footnote.monospaced()).textSelection(.enabled)
             Button(copied ? "Comando copiado" : "Copiar comando") {

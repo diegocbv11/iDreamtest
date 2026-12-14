@@ -812,6 +812,16 @@ struct SillControlsTests {
         for mode in DuoKeyboardMode.allCases {
             for phone in [true, false] {
                 for desk in [true, false] {
+                    for saved in TrackpadTouchMode.allCases {
+                        for choice: TrackpadTouchMode? in [nil, .trackpad, .directPointer] {
+                            let input = mode.input(phone: phone, docked: desk, saved: saved, choice: choice)
+                            if mode == .floating && phone && !desk {
+                                expect(input == (choice ?? .directPointer), "Begin with touch, honor manual mouse choice")
+                            } else {
+                                expect(input == saved, "Preserve saved mode elsewhere, including tabletop")
+                            }
+                        }
+                    }
                     for running in [true, false] {
                         for active in [true, false] {
                             for visible in [SessionHUDPolicy.KeyboardPresentation.none, .sill, .systemIME] {

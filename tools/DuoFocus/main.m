@@ -77,6 +77,11 @@ static BOOL focusedAtPointer(void) {
     completionHandler(nil);
 }
 - (void)listen {
+    if (!AXIsProcessTrusted()) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{ [self listen]; });
+        return;
+    }
     [self request:@"wait" completion:^(NSInteger code, NSData *data) {
         NSString *tag = data.length == 16 ? [[NSString alloc] initWithData:data encoding:NSASCIIStringEncoding] : nil;
         if (code == 200 && tag && [tag rangeOfCharacterFromSet:

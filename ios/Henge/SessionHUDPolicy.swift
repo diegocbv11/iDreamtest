@@ -137,6 +137,17 @@ enum DuoKeyboardMode: String, CaseIterable {
     static let key = "duo.keyboardMode"
     case off, fields, floating
 
+    // A boot-scoped preference, independent of keyboard visibility and the
+    // app's stored input mode. Hiding the button must not change the pointer.
+    func usesSessionTouch(phone: Bool, docked: Bool) -> Bool {
+        self == .floating && phone && !docked
+    }
+
+    func input(phone: Bool, docked: Bool, saved: TrackpadTouchMode,
+               choice: TrackpadTouchMode?) -> TrackpadTouchMode {
+        usesSessionTouch(phone: phone, docked: docked) ? (choice ?? .directPointer) : saved
+    }
+
     func available(phone: Bool, docked: Bool, running: Bool, availableForInput: Bool,
                    keyboard: SessionHUDPolicy.KeyboardPresentation) -> DuoKeyboardMode {
         phone && !docked && running && availableForInput && keyboard == .none ? self : .off

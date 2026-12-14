@@ -46,7 +46,7 @@ jobs:
           "$RUNNER_TEMP/field"
           make test-sill-controls
           { echo 'import SwiftUI'; echo 'extension View {'; sed -n '/@ViewBuilder func deskGlass/,/^    }/p' ios/Henge/Theme.swift; echo '}'; } > "$RUNNER_TEMP/Glass.swift"
-          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{SessionHUDPolicy,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{SessionHUDPolicy,SillTouchEngine,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
   build:
     # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
