@@ -16,7 +16,7 @@ name: Build iDream IPA
 # Build this performance branch automatically. Keep main manual.
 on:
   push:
-    branches: [performance-120hz, sonoma-218]
+    branches: [performance-120hz, sonoma-218, experimental/duo-keyboard-257]
   workflow_dispatch:
     inputs:
       version:
@@ -33,6 +33,20 @@ env:
   IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
 
 jobs:
+  keyboard-checks:
+    if: github.ref_name == 'experimental/duo-keyboard-257'
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check guest, tap channel and keyboard UI independently
+        run: |
+          make build/DuoFocus.zip
+          cc -Ihost tests/test_field_focus.c host/field_focus.c host/share.c -o "$RUNNER_TEMP/field"
+          "$RUNNER_TEMP/field"
+          make test-sill-controls
+          { echo 'import SwiftUI'; echo 'extension View {'; sed -n '/@ViewBuilder func deskGlass/,/^    }/p' ios/Henge/Theme.swift; echo '}'; } > "$RUNNER_TEMP/Glass.swift"
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{SessionHUDPolicy,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
   build:
     # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
@@ -50,6 +64,9 @@ jobs:
       - name: Test display tuning
         working-directory: Henge
         run: |
+          cc -Ihost tests/test_field_focus.c host/field_focus.c host/share.c -o "$RUNNER_TEMP/field"
+          "$RUNNER_TEMP/field"
+          make build/DuoFocus.zip
           clang -fobjc-arc -framework Foundation -Idevices tests/test_shared_planes.m -o "$RUNNER_TEMP/planes"
           "$RUNNER_TEMP/planes"
           cc tests/test_presentation_rate.c -o /tmp/test_rate && /tmp/test_rate
