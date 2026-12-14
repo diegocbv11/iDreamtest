@@ -1,46 +1,18 @@
-# .github/workflows/build-henge.yml
-#
-# Builds an iDream IPA from your fork's main branch on a GitHub-hosted macOS
-# runner, no Mac needed. Free on a PUBLIC repo: public repos get unlimited
-# minutes on hosted runners, including macOS. On a private repo, macOS minutes
-# bill at 10x, so the free tier's ~2000 min/month is only ~200 macOS minutes.
-#
-# The IPA comes out unsigned with ad-hoc signing (package_ipa.sh's normal
-# output). SideStore/AltStore/Impactor re-signs it with your certificate on install
-# and keeps the entitlements it can; increased-memory-limit only survives if
-# your certificate carries it, and the engine falls back to file-backed guest RAM
-# without it.
-
-name: Build DuoDesk IPA
-
-# Build this performance branch automatically. Keep main manual.
+name: DuoDesk 262 localization and keyboard checks
 on:
   push:
-    branches: [performance-120hz, sonoma-218, experimental/duodesk-261]
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Optional version override (e.g. 0.0.2). Leave empty to auto-detect from latest GitHub Release."
-        required: false
-        default: ""
-
-env:
-  HUSK: ${{ github.workspace }}/Husk
-  HENGE_RELEASE_ROOT: ${{ github.workspace }}/iDream-Releases
-  # The Makefile takes its slirp headers from IOS_DEPS, not HUSK:
-  #   IOS_DEPS ?= $(HOME)/Documents/Coding/Husk/build/ios-arm64/sysroot
-  # (HUSK is only read by ios/scripts/fetch_deps.sh.)
-  IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
-
+    branches: [ci/duodesk-262-localization]
+permissions:
+  contents: read
 jobs:
   keyboard-checks:
-    if: github.ref_name == 'experimental/duodesk-261'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Check guest, tap channel and keyboard UI independently
         run: |
+          xcodebuild -version
           make build/DuoFocus.zip
           cc -Ihost tests/test_field_focus.c host/field_focus.c host/share.c -o "$RUNNER_TEMP/field"
           "$RUNNER_TEMP/field"
@@ -49,147 +21,3 @@ jobs:
           make test-localization test-localization-ui test-jit-advice
           { echo 'import SwiftUI'; echo 'extension View {'; sed -n '/@ViewBuilder func deskGlass/,/^    }/p' ios/Henge/Theme.swift; echo '}'; } > "$RUNNER_TEMP/Glass.swift"
           xcrun --sdk iphoneos swiftc -emit-object -whole-module-optimization -O -o "$RUNNER_TEMP/DuoKeyboard.o" -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{AppLanguage,SessionHUDPolicy,SillTouchEngine,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
-  build:
-    # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
-    # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
-    # runner. Table: https://github.com/actions/runner-images#available-images
-    runs-on: xcode-27
-    timeout-minutes: 120
-
-    steps:
-      - name: Check out iDream (this fork)
-        uses: actions/checkout@v4
-        with:
-          path: Henge
-          fetch-depth: 0
-
-      - name: Test display tuning
-        working-directory: Henge
-        run: |
-          cc -Ihost tests/test_field_focus.c host/field_focus.c host/share.c -o "$RUNNER_TEMP/field"
-          "$RUNNER_TEMP/field"
-          make build/DuoFocus.zip
-          clang -fobjc-arc -framework Foundation -Idevices tests/test_shared_planes.m -o "$RUNNER_TEMP/planes"
-          "$RUNNER_TEMP/planes"
-          cc tests/test_presentation_rate.c -o /tmp/test_rate && /tmp/test_rate
-          swiftc ios/Henge/SonomaAccount.swift tests/test_sonoma_account.swift -o "$RUNNER_TEMP/sonoma"
-          "$RUNNER_TEMP/sonoma"
-          make test-sill-controls
-          python3 tests/test_duodesk_catalog.py
-          make test-localization test-localization-ui test-jit-advice test-input-delivery build/test_virtual_mac_memory
-          build/test_virtual_mac_memory
-          make build/test_dt_fixup build/bench_sync_pressure
-          build/test_dt_fixup
-          build/bench_sync_pressure
-          make test-memory-config test-session-power build/test_dns_lifecycle build/test_pvg_page_runs
-          build/test_dns_lifecycle
-          cc tests/test_link_recovery.c -o "$RUNNER_TEMP/link_test" && "$RUNNER_TEMP/link_test"
-          build/test_pvg_page_runs
-          swiftc ios/Henge/EngineTuning.swift tests/test_engine_tuning.swift -o "$RUNNER_TEMP/tuning"
-          TEST_HZ=60 "$RUNNER_TEMP/tuning"
-          TEST_HZ=120 "$RUNNER_TEMP/tuning"
-
-      # fetch_deps.sh copies prebuilt pieces out of a BUILT Husk checkout:
-      # StikJIT.xcframework (vendored in Husk's repo, comes with checkout),
-      # libhusk_rppairing.a (scripts/build_rppairing_ios.sh) and the
-      # libslirp/glib/intl/pcre2 static libs (scripts/build_ios.sh).
-      - name: Check out Husk
-        uses: actions/checkout@v4
-        with:
-          repository: Leviidev/Husk
-          path: Husk
-
-      - name: Cache Husk's sources and prebuilt iOS pieces
-        uses: actions/cache@v4
-        with:
-          path: |
-            Husk/third_party/build
-            Husk/build
-          key: husk-ios-arm64-${{ hashFiles('Husk/scripts/build_ios.sh', 'Husk/scripts/fetch_sources.sh') }}
-
-      - name: Install build tools
-        run: |
-          set -euxo pipefail
-          brew install xcodegen meson ninja pkg-config
-          # Runner images ship rustup; add the iOS target if it's missing.
-          rustup target add aarch64-apple-ios || {
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-            rustup target add aarch64-apple-ios
-          }
-
-      # build_ios.sh builds from third_party/build/<name>; the sources are
-      # fetched by fetch_sources.sh, which Husk's own ci_build.sh runs first.
-      - name: Fetch Husk's third-party sources
-        working-directory: Husk
-        run: bash scripts/fetch_sources.sh
-
-      # Only these three sysroot pieces are needed: libffi (a glib dep),
-      # glib (whose meson subprojects also produce libpcre2-8 and libintl),
-      # and libslirp (the guest network). Skip Husk's pixman/libucontext/qemu
-      # stages entirely: that's the Android emulator, minutes instead of an
-      # hour-plus.
-      - name: Build the iOS libraries needed for iDream
-        working-directory: Husk
-        run: bash scripts/build_ios.sh libffi glib libslirp
-
-      - name: Build Husk's on-device pairing library
-        working-directory: Husk
-        run: bash scripts/build_rppairing_ios.sh
-
-      - name: Restore executable permissions on scripts
-        working-directory: Henge
-        run: find . -name "*.sh" -exec chmod +x {} +
-
-      - name: Copy prebuilt deps into Henge
-        working-directory: Henge
-        run: zsh ios/scripts/fetch_deps.sh
-
-      - name: Build the restore stack (libirecovery, usbmuxd, idevicerestore)
-        working-directory: Henge
-        run: zsh tools/build_ios_restore.sh
-
-      - name: Build the engine
-        working-directory: Henge
-        run: make ios-lib
-
-      - name: Sync version and build number from GitHub Releases
-        working-directory: Henge
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          set -euxo pipefail
-          VERSION="$INPUT_VERSION"
-          # Integration builds follow the checked-in base, even when the
-          # latest public release on the fork is still an older version.
-          if [[ -z "$VERSION" && "$GITHUB_REF_NAME" == "sonoma-218" ]]; then
-            VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios/Henge/Info.plist)"
-          fi
-          if [ -z "$VERSION" ]; then
-            LATEST_TAG="$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
-            LATEST_TAG="${LATEST_TAG#v}"
-            if [[ "$LATEST_TAG" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
-              VERSION="$LATEST_TAG"
-            else
-              VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios/Henge/Info.plist)"
-            fi
-          fi
-          BUILD_NUM="$(git rev-list --count HEAD)"
-          echo "Resolved version: $VERSION (Build $BUILD_NUM)"
-          for PLIST in ios/Henge/Info.plist ios/HengeJITHelper/Info.plist; do
-            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUM" "$PLIST"
-          done
-
-      - name: Package IPA
-        working-directory: Henge
-        run: zsh ios/scripts/package_ipa.sh
-
-      - name: Upload iDream IPA and version notes
-        uses: actions/upload-artifact@v4
-        with:
-          name: iDream-ipa-${{ github.sha }}
-          path: |
-            iDream-Releases/**/*.ipa
-            iDream-Releases/**/README.md
-          if-no-files-found: error
