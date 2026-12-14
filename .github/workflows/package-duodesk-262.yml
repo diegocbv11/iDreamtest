@@ -1,0 +1,46 @@
+name: Package DuoDesk 262 public credits
+on:
+  push:
+    branches: [ci/package-duodesk-262]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the preserved Xcode 27.1 build and compile its two About translations
+        run: |
+          set -euo pipefail
+          xcodebuild -version | grep '^Xcode 27'
+          python3 tests/test_duodesk_catalog.py
+          make test-localization test-localization-ui
+          curl -fsSL --retry 3 'https://raw.githubusercontent.com/diegocbv11/iDreamtest/04ff5f6e5f887cd34a459ba24f384e913325c1c9/DuoDesk.ipa' -o original.ipa
+          echo 'd1944cdbd9e6ed2a5ff58bc3718d7ee296ddb0c884002c04671321565f4e49b4  original.ipa' | shasum -a 256 -c -
+          unzip -q original.ipa
+          app=Payload/Henge.app
+          test "$(plutil -extract HengeBuildCommit raw "$app/Info.plist")" = aff467cfe76e
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 262
+          python3 - <<'PY'
+          import plistlib, pathlib, shutil
+          for lang in ['en', 'pt-BR']:
+              rel = lang + '.lproj/Localizable.strings'
+              old = pathlib.Path('Payload/Henge.app',rel)
+              new = pathlib.Path('build/Localizations.bundle',rel)
+              a,b = [plistlib.loads(p.read_bytes()) for p in (old,new)]
+              assert a.keys() == b.keys() and len(a) == 902
+              assert [k for k in a if a[k] != b[k]] == ['DuoDesk — macOS Virtualization for iPadOS & iOS']
+              shutil.copyfile(new, old)
+          PY
+          codesign --force --sign - --timestamp=none --entitlements ios/Henge/Henge.entitlements "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          zip -qry DuoDesk-v0.0.3-build262.ipa Payload
+          shasum -a 256 DuoDesk-v0.0.3-build262.ipa > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuoDesk-262
+          path: |
+            DuoDesk-v0.0.3-build262.ipa
+            SHA256SUMS.txt
+          if-no-files-found: error
