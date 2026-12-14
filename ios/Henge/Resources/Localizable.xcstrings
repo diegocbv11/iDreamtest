@@ -919,6 +919,23 @@
         }
       }
     },
+    "Anisette returned a non-JSON response (HTTP %@).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette returned a non-JSON response (HTTP %@)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Anisette retornou uma resposta fora do formato JSON (HTTP %@)."
+          }
+        }
+      }
+    },
     "Anonymous Memory": {
       "extractionState": "manual",
       "localizations": {
@@ -2105,6 +2122,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limpar credenciais salvas e Anisette"
+          }
+        }
+      }
+    },
+    "Cleared DuoDesk data on \"%@\", freeing %@. All other personal files on the SSD remain intact.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared DuoDesk data on \"%@\", freeing %@. All other personal files on the SSD remain intact."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dados do DuoDesk apagados de “%@”, liberando %@. Os demais arquivos pessoais no SSD foram mantidos."
           }
         }
       }
@@ -3571,6 +3605,23 @@
         }
       }
     },
+    "Deleted \"%@\", freeing %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted \"%@\", freeing %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” foi excluído, liberando %@."
+          }
+        }
+      }
+    },
     "Deletes only \"%@\"'s VM files on \"%@\". Other personal files on your SSD are unaffected. This action cannot be undone.": {
       "extractionState": "manual",
       "localizations": {
@@ -3737,6 +3788,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "RAM física detectada"
+          }
+        }
+      }
+    },
+    "Developer Disk Image (DDI) cache has been reset.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer Disk Image (DDI) cache has been reset."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cache da imagem de disco do desenvolvedor (DDI) foi redefinido."
           }
         }
       }
@@ -4451,6 +4519,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "O DuoDesk não conseguiu abrir a porta local de emparelhamento."
+          }
+        }
+      }
+    },
+    "DuoDesk detached cleanly from its built-in JIT helper.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoDesk detached cleanly from its built-in JIT helper."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoDesk se desconectou normalmente do auxiliar JIT integrado."
           }
         }
       }
@@ -6202,6 +6287,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "A pasta está inacessível ou contém um link simbólico inseguro."
+          }
+        }
+      }
+    },
+    "Folder is missing required regular files: %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder is missing required regular files: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faltam arquivos obrigatórios na pasta: %@."
           }
         }
       }
@@ -8093,6 +8195,23 @@
         }
       }
     },
+    "LocalDevVPN is connected and Developer Disk Image (DDI) is ready.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN is connected and Developer Disk Image (DDI) is ready."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O LocalDevVPN está conectado e a imagem de disco do desenvolvedor (DDI) está pronta."
+          }
+        }
+      }
+    },
     "Locating virtual Mac": {
       "extractionState": "manual",
       "localizations": {
@@ -9300,6 +9419,23 @@
         }
       }
     },
+    "No pairing file provided.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pairing file provided."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum arquivo de emparelhamento fornecido."
+          }
+        }
+      }
+    },
     "No portable Mac found in that folder. Select the external SSD root, the HengeMachines folder, or a Mac folder containing disk.img, auxiliary.bin, AVPBooter.vmapple2.bin, and machine.json.": {
       "extractionState": "manual",
       "localizations": {
@@ -10231,6 +10367,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Excluir “%@” definitivamente do SSD?"
+          }
+        }
+      }
+    },
+    "Permanently deleted \"%@\" from the external SSD (freed %@); other personal files on the SSD were preserved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently deleted \"%@\" from the external SSD (freed %@); other personal files on the SSD were preserved."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” foi excluído definitivamente do SSD externo, liberando %@. Os demais arquivos pessoais foram preservados."
           }
         }
       }
@@ -12513,6 +12666,23 @@
         }
       }
     },
+    "StikJIT returned an unknown preparation state.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "StikJIT returned an unknown preparation state."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O StikJIT retornou um estado de preparação desconhecido."
+          }
+        }
+      }
+    },
     "Stop macOS Updates": {
       "extractionState": "manual",
       "localizations": {
@@ -12917,6 +13087,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "O tamanho do disco de destino deve ser múltiplo de 512 bytes."
+          }
+        }
+      }
+    },
+    "Target process or JIT script was not provided.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target process or JIT script was not provided."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta o processo de destino ou o script JIT."
           }
         }
       }

@@ -46,7 +46,7 @@ jobs:
           "$RUNNER_TEMP/field"
           make test-sill-controls
           python3 tests/test_duodesk_catalog.py
-          make test-localization test-localization-ui
+          make test-localization test-localization-ui test-jit-advice
           { echo 'import SwiftUI'; echo 'extension View {'; sed -n '/@ViewBuilder func deskGlass/,/^    }/p' ios/Henge/Theme.swift; echo '}'; } > "$RUNNER_TEMP/Glass.swift"
           xcrun --sdk iphoneos swiftc -emit-object -whole-module-optimization -O -o "$RUNNER_TEMP/DuoKeyboard.o" -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{AppLanguage,SessionHUDPolicy,SillTouchEngine,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
   build:
@@ -76,7 +76,7 @@ jobs:
           "$RUNNER_TEMP/sonoma"
           make test-sill-controls
           python3 tests/test_duodesk_catalog.py
-          make test-localization test-localization-ui test-input-delivery build/test_virtual_mac_memory
+          make test-localization test-localization-ui test-jit-advice test-input-delivery build/test_virtual_mac_memory
           build/test_virtual_mac_memory
           make build/test_dt_fixup build/bench_sync_pressure
           build/test_dt_fixup

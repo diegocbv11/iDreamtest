@@ -273,7 +273,8 @@ final class Machines: ObservableObject {
             let hasRawDisk = MachineStorageSafety.isRegularFile(rawDisk, within: approvedSource)
             let hasPackedDisk = MachineStorageSafety.isRegularFile(packedDisk, within: approvedSource)
             guard missing.isEmpty, hasRawDisk || hasPackedDisk else {
-                throw message("Folder is missing required regular files: \((missing + ((hasRawDisk || hasPackedDisk) ? [] : ["disk.img"])).joined(separator: ", ")).")
+                let required = missing + ((hasRawDisk || hasPackedDisk) ? [] : ["disk.img"])
+                throw message(L10n.format("Folder is missing required regular files: %@.", required.joined(separator: ", ")))
             }
             let data = try Data(contentsOf: folder.appendingPathComponent("machine.json"))
             let info = try JSONDecoder().decode(MachineFile.self, from: data)
@@ -899,9 +900,9 @@ final class Machines: ObservableObject {
                 self.all.removeAll { $0.id == id }
                 self.save()
                 if isExternal {
-                    self.statusNotice = "Permanently deleted \"\(mac.name)\" from the external SSD (freed \(ByteText.string(UInt64(max(finalFreed, 0))))); other personal files on the SSD were preserved."
+                    self.statusNotice = L10n.format("Permanently deleted \"%@\" from the external SSD (freed %@); other personal files on the SSD were preserved.", mac.name, ByteText.string(UInt64(max(finalFreed, 0))))
                 } else {
-                    self.statusNotice = "Deleted \"\(mac.name)\", freeing \(ByteText.string(UInt64(max(finalFreed, 0))))."
+                    self.statusNotice = L10n.format("Deleted \"%@\", freeing %@.", mac.name, ByteText.string(UInt64(max(finalFreed, 0))))
                 }
                 HengeLog.log("machines", "deleted Mac \(mac.name) (external=\(isExternal), freed=\(finalFreed))")
                 onComplete(true)

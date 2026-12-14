@@ -343,7 +343,7 @@ final class JITCoordinator: ObservableObject {
                     busy = false
                     txmPresent = response.txmPresent
                     prepared = response.success
-                    status = response.success ? response.message : nil
+                    status = response.success ? Self.helperSummary(response.message) : nil
                     error = response.success ? nil : helperFailure(response.message)
                 case .failure(let failure):
                     busy = false
@@ -433,13 +433,20 @@ final class JITCoordinator: ObservableObject {
             prepared = false
             switch result {
             case .success(let response):
-                status = response.success ? response.message : nil
+                status = response.success ? Self.helperSummary(response.message) : nil
                 error = response.success ? nil : response.message
             case .failure(let failure):
                 status = nil
                 error = failure.localizedDescription
             }
         }
+    }
+
+    // Port lookup details belong in the diagnostic log. Match the user-facing
+    // summary against the catalog while preserving unrelated system errors.
+    private static func helperSummary(_ message: String) -> String {
+        guard let suffix = message.range(of: " [helper port lookup: ") else { return message }
+        return String(message[..<suffix.lowerBound])
     }
 
     private func builtInPairing() -> Data? {
@@ -459,7 +466,7 @@ final class JITCoordinator: ObservableObject {
     private func helperFailure(_ message: String) -> String {
         connectionProblem = JITConnectionProblem(helperMessage: message)
         advice = JITNetworkAdvice.advice(forHelperMessage: message, situation: networkSituation)
-        return advice?.message ?? message
+        return advice?.message ?? Self.helperSummary(message)
     }
 
     /// When the policy says the failure is worth another try, say so, wait, and call `retry` with the next attempt number.

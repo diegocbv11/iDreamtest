@@ -912,7 +912,7 @@ final class ExternalInstallStorage: ObservableObject {
                     HengeLog.log("storage", "cleared external drive \(driveName): nothing to remove")
                     onComplete(true)
                 } else {
-                    self.statusMessage = "Cleared DuoDesk data on \"\(driveName)\", freeing \(ByteText.string(UInt64(max(finalFreed, 0)))). All other personal files on the SSD remain intact."
+                    self.statusMessage = L10n.format("Cleared DuoDesk data on \"%@\", freeing %@. All other personal files on the SSD remain intact.", driveName, ByteText.string(UInt64(max(finalFreed, 0))))
                     HengeLog.log("storage", "cleared external drive \(driveName): freed \(finalFreed) bytes")
                     onComplete(true)
                 }

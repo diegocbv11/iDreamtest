@@ -342,7 +342,7 @@ final class MoreRamAnisette {
         try checkOperation()
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw MoreRamError.invalidServerResponse("Anisette returned a non-JSON response (HTTP \(statusCode)).")
+            throw MoreRamError.invalidServerResponse(L10n.format("Anisette returned a non-JSON response (HTTP %@).", String(statusCode)))
         }
 
         if Self.stringField("result", in: json) == "GetHeadersError" {
