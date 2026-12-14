@@ -16,7 +16,7 @@ name: Build iDream IPA
 # Build this performance branch automatically. Keep main manual.
 on:
   push:
-    branches: [performance-120hz, sonoma-218, experimental/duo-keyboard-257]
+    branches: [performance-120hz, sonoma-218, experimental/duo-layout-260]
   workflow_dispatch:
     inputs:
       version:
@@ -34,7 +34,7 @@ env:
 
 jobs:
   keyboard-checks:
-    if: github.ref_name == 'experimental/duo-keyboard-257'
+    if: github.ref_name == 'experimental/duo-layout-260'
     runs-on: macos-26
     timeout-minutes: 12
     steps:

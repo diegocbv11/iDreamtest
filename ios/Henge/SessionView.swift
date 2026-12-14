@@ -137,24 +137,56 @@ struct SessionView: View {
         keyboard = .sill
     }
 
-    private var animateKeyboard: Bool {
-        !reduceMotion && (docked || (!Device.isPad && keyboardMode != .off))
-    }
-
     @ViewBuilder private func launcherButton(_ layout: Layout) -> some View {
-        if launcher == .floating {
+        if launcher == .floating && !layout.duo.cover {
             let insets = layout.insets
+            let bottom = layout.duo.portrait ? layout.screen.maxY : layout.full.height - max(0, insets.bottom - 16)
             let area = CGRect(x: insets.leading, y: insets.top,
                               width: max(1, layout.full.width - insets.leading - insets.trailing),
-                              height: max(1, layout.full.height - insets.top - insets.bottom))
-            DuoKeyboardButton(area: area, screen: layout.screen) {
+                              height: max(1, bottom - insets.top))
+            DuoKeyboardButton(area: area, screen: layout.screen, opened: keyboard != .none) {
                 guard launcher == .floating else { return }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                openFromShortcut()
+                if keyboard == .none {
+                    openFromShortcut()
+                } else {
+                    sillKeyboard.releaseAll()
+                    keyboard = .none
+                }
             }
-            .transition(reduceMotion ? .identity : .scale(scale: 0.88).combined(with: .opacity))
-            .zIndex(12)
+            .transition(reduceMotion ? .identity : .opacity)
+            .zIndex(18)
         }
+    }
+
+    private func keyboardAnimation(_ layout: Layout) -> Animation? {
+        guard !reduceMotion else { return nil }
+        if layout.duo.portrait { return .easeInOut(duration: 0.19) }
+        return docked || (!Device.isPad && keyboardMode != .off) ? .easeOut(duration: 0.16) : nil
+    }
+
+    @ViewBuilder private func sessionDeck(_ layout: Layout) -> some View {
+        if docked {
+            notebookBase(layout)
+                .frame(width: layout.full.width, height: layout.full.height / 2)
+                .offset(y: layout.full.height / 2)
+        } else if layout.duo.portrait {
+            let rect = DuoLayout.keyboardRect(size: layout.full, toolbarY: layout.toolsY)
+            sessionKeyboard(docked: false, portraitBottom: layout.insets.bottom)
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+        } else {
+            sessionKeyboard(docked: false)
+                .frame(width: layout.full.width, height: layout.full.height)
+        }
+    }
+
+    private func screenShape(_ layout: Layout, rim: CGFloat = 0) -> UnevenRoundedRectangle {
+        let table = docked && !zoomed
+        let base: CGFloat = table ? 8 : (layout.fillsPhone || layout.preserveCorners ? 0 : 15)
+        let top = (table ? DuoLayout.topRadius(width: layout.screen.width) : base) + rim
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: base + rim,
+                                      bottomTrailingRadius: base + rim, topTrailingRadius: top, style: .continuous)
     }
 
     private func toggleControlsFromGesture() {
@@ -178,7 +210,6 @@ struct SessionView: View {
     private func toggleSillKeyboard() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if keyboard == .none {
-            if !docked { controlsHidden = false }
             keyboard = .sill
         } else {
             sillKeyboard.releaseAll()
@@ -197,6 +228,8 @@ struct SessionView: View {
                 full: full,
                 insets: insets,
                 landscape: landscape,
+                duo: DuoLayout(size: full, duo: !Device.isPad && (Device.marketingName == "iPhone Duo" || min(full.width, full.height) >= 500),
+                               closed: closed, table: docked, zoom: zoomed),
                 zoomed: zoomed,
                 typing: keyboard == .systemIME,
                 docked: docked,
@@ -210,7 +243,9 @@ struct SessionView: View {
                 (landscape || zoomed || docked ? Color.black : Desk.page)
                 if docked && !zoomed {
                     // Fill the top shell independently of the guest's aspect fit.
-                    Self.aluminum
+                    let radius = DuoLayout.shellRadius(screen: layout.screen)
+                    UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .circular)
+                        .fill(Self.aluminum)
                         .frame(width: full.width, height: full.height / 2)
                         .allowsHitTesting(false)
                 }
@@ -233,11 +268,11 @@ struct SessionView: View {
                         }
                     }
                     .frame(width: layout.screen.width, height: layout.screen.height)
-                    .clipShape(RoundedRectangle(cornerRadius: docked && !zoomed ? 8 : (layout.fillsPhone || layout.preserveCorners ? 0 : 15), style: .continuous))
+                    .clipShape(screenShape(layout))
                     .background {
                         if docked && !zoomed {
                             // Outside the guest pixels, with no change to the input rect.
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            screenShape(layout, rim: 1)
                                 .fill(Color.black).padding(-1).allowsHitTesting(false)
                         }
                     }
@@ -261,7 +296,7 @@ struct SessionView: View {
                         reverseScrolling: reverseScrolling,
                         scrollFactor: Device.isPad ? 1 : SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
                         glide: reduceMotion || Device.isPad ? 0 : glide,
-                        onToggleHud: toggleControlsFromGesture
+                        onToggleHud: layout.duo.pinBar ? toggleSillKeyboard : toggleControlsFromGesture
                     )
                     .frame(width: layout.touch.width, height: layout.touch.height)
                     .position(x: layout.touch.midX, y: layout.touch.midY)
@@ -274,18 +309,9 @@ struct SessionView: View {
                     }
                     launcherButton(layout)
                     if keyboard == .sill {
-                        Group {
-                            if docked {
-                                notebookBase(layout)
-                                    .frame(width: full.width, height: full.height / 2)
-                                    .offset(y: full.height / 2)
-                            } else {
-                                sessionKeyboard(docked: false)
-                                    .frame(width: full.width, height: full.height)
-                            }
-                        }
-                        .transition(animateKeyboard ? .offset(y: 12).combined(with: .opacity) : .identity)
-                        .zIndex(15)
+                        sessionDeck(layout)
+                            .transition(keyboardAnimation(layout) != nil ? .offset(y: layout.duo.portrait ? 22 : 12).combined(with: .opacity) : .identity)
+                            .zIndex(15)
                     }
                     if docked {
                         if keyboard == .none {
@@ -295,7 +321,7 @@ struct SessionView: View {
                         }
                     } else if !layout.fillsPhone {
                         uprightControls(layout)
-                            .allowsHitTesting(keyboard != .sill)
+                            .allowsHitTesting(layout.duo.portrait || keyboard != .sill)
                             .zIndex(10)
                     } else {
                         floatingControls(layout)
@@ -351,7 +377,7 @@ struct SessionView: View {
             }
             .frame(width: full.width, height: full.height)
             .ignoresSafeArea()
-            .animation(animateKeyboard ? .easeOut(duration: 0.16) : nil, value: keyboard)
+            .animation(keyboardAnimation(layout), value: keyboard)
             .animation(.easeInOut(duration: 0.24), value: zoomed)
             .animation(.easeInOut(duration: 0.22), value: controlsHidden)
             .animation(.easeInOut(duration: 0.25), value: showRevealHint)
@@ -477,6 +503,7 @@ struct SessionView: View {
 
     /// Where everything goes, in points from the device's top left corner.
     private struct Layout {
+        let duo: DuoLayout
         let full: CGSize
         let screen: CGRect
         let touch: CGRect     // what is a trackpad besides the pad itself
@@ -491,7 +518,8 @@ struct SessionView: View {
             CGSize(width: min(touch.width / max(screen.width, 1), 1), height: min(touch.height / max(screen.height, 1), 1))
         }
 
-        init(full: CGSize, insets: EdgeInsets, landscape: Bool, zoomed: Bool, typing: Bool, docked: Bool, compact: Bool, direct: Bool, protectCorners: Bool, sillKeyboardOpen: Bool = false, centre: CGPoint, aspect: CGFloat) {
+        init(full: CGSize, insets: EdgeInsets, landscape: Bool, duo: DuoLayout, zoomed: Bool, typing: Bool, docked: Bool, compact: Bool, direct: Bool, protectCorners: Bool, sillKeyboardOpen: Bool = false, centre: CGPoint, aspect: CGFloat) {
+            self.duo = duo
             self.full = full
             self.insets = insets
             preserveCorners = protectCorners
@@ -571,7 +599,7 @@ struct SessionView: View {
                 touch = screen
                 fillsPhone = false
                 toolsY = screen.maxY + 10
-                let top = typing ? screen.maxY + 8 : toolsY + 54 + 10
+                let top = typing && !duo.portrait ? screen.maxY + 8 : toolsY + 54 + 10
                 let bottom = full.height - insets.bottom - (typing ? 8 : 0)
                 let padHeight = max(bottom - top, 60) * (compact ? 0.72 : 1)
                 pad = CGRect(x: 8, y: compact ? bottom - padHeight : top, width: full.width - 16, height: padHeight)
@@ -584,8 +612,8 @@ struct SessionView: View {
         startPoint: .topLeading, endPoint: .bottomTrailing
     )
 
-    private func sessionKeyboard(docked: Bool) -> some View {
-        SillVirtualKeyboardView(controller: sillKeyboard, docked: docked, onSwitchToIME: {
+    private func sessionKeyboard(docked: Bool, portraitBottom: CGFloat? = nil) -> some View {
+        SillVirtualKeyboardView(controller: sillKeyboard, docked: docked, portraitBottom: portraitBottom, onSwitchToIME: {
             sillKeyboard.releaseAll()
             keyboard = .systemIME
         }, onDismiss: {
@@ -620,7 +648,7 @@ struct SessionView: View {
                 reverseScrolling: reverseScrolling,
                 scrollFactor: SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
                 glide: reduceMotion || Device.isPad ? 0 : glide,
-                onToggleHud: toggleControlsFromGesture
+                onToggleHud: layout.duo.pinBar ? toggleSillKeyboard : toggleControlsFromGesture
             )
             .frame(width: pad.width, height: pad.height)
             .background(outline.fill(LinearGradient(colors: [Color(white: 0.76), Color(white: 0.83)],
@@ -655,13 +683,15 @@ struct SessionView: View {
     // MARK: Upright
 
     @ViewBuilder private func uprightControls(_ layout: Layout) -> some View {
-        if keyboard == .none && (!controlsHidden || docked) {
+        if layout.duo.portrait || (keyboard == .none && (!controlsHidden || docked)) {
             HStack {
-                if !docked {
+                if !docked && !layout.duo.portrait {
                     tool("eye.slash", L10n.text("Hide Controls")) { hideControls() }
                     Spacer()
                 }
-                tool("keyboard", L10n.text("Keyboard"), tint: Desk.text) { toggleSillKeyboard() }
+                tool(keyboard == .none ? "keyboard" : "keyboard.chevron.compact.down",
+                     L10n.text(keyboard == .none ? "Keyboard" : "Hide Keyboard"),
+                     tint: keyboard == .none ? Desk.text : .white, highlighted: keyboard != .none) { toggleSillKeyboard() }
                 Spacer()
                 pasteTool
                 Spacer()
@@ -681,7 +711,9 @@ struct SessionView: View {
             .position(x: layout.pad.midX, y: layout.toolsY + 27)
             .transition(.opacity)
         }
-        trackpadPanel(layout)
+        if !layout.duo.portrait || keyboard == .none {
+            trackpadPanel(layout)
+        }
     }
 
     private func trackpadPanel(_ layout: Layout) -> some View {
@@ -698,7 +730,7 @@ struct SessionView: View {
                     reverseScrolling: reverseScrolling,
                     scrollFactor: Device.isPad ? 1 : SillTouchEngine.guestScroll(touchScroll, osName: mac.osName),
                     glide: reduceMotion || Device.isPad ? 0 : glide,
-                    onToggleHud: toggleControlsFromGesture
+                    onToggleHud: layout.duo.pinBar ? toggleSillKeyboard : toggleControlsFromGesture
                 )
                 if compact {
                     Text(touchMode == .trackpad ? L10n.text("Sill Trackpad") : L10n.text("Direct Touch"))
@@ -823,7 +855,9 @@ struct SessionView: View {
         let landscape = layout.touch.width > layout.touch.height
         let top = layout.insets.top + (landscape ? 8 : 6)
         let pill = HStack(spacing: 2) {
-            tool("eye.slash", L10n.text("Hide Controls"), tint: .white) { hideControls() }
+            if !layout.duo.pinBar {
+                tool("eye.slash", L10n.text("Hide Controls"), tint: .white) { hideControls() }
+            }
             tool("keyboard", L10n.text("Keyboard"), tint: .white, highlighted: keyboard != .none) {
                 toggleSillKeyboard()
             }
@@ -839,7 +873,7 @@ struct SessionView: View {
         .padding(.horizontal, 8)
         .frame(height: 50)
         .deskGlass(in: Capsule())
-        if !controlsHidden {
+        if !controlsHidden || layout.duo.pinBar {
             if let barY = layout.barY {
                 pill.position(x: layout.touch.midX, y: barY)
                     .transition(.opacity)

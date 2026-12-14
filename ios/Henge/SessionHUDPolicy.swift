@@ -150,7 +150,8 @@ enum DuoKeyboardMode: String, CaseIterable {
 
     func available(phone: Bool, docked: Bool, running: Bool, availableForInput: Bool,
                    keyboard: SessionHUDPolicy.KeyboardPresentation) -> DuoKeyboardMode {
-        phone && !docked && running && availableForInput && keyboard == .none ? self : .off
+        guard phone && !docked && running && availableForInput else { return .off }
+        return keyboard == .none || self == .floating ? self : .off
     }
 }
 
@@ -162,14 +163,14 @@ struct DuoButtonBounds {
 
     init(area: CGRect, screen: CGRect) {
         let dx = min(area.width / 2, 31)
-        let dy = min(area.height / 2, 31)
+        let dy = min(area.height / 2, 26)
         let box = CGRect(x: area.minX + dx, y: area.minY + dy, width: max(0, area.width - 2*dx),
                          height: max(0, area.height - 2*dy))
         limits = box
         let visible = screen.intersection(area)
         let frame = visible.isEmpty ? area : visible
-        home = CGPoint(x: max(box.minX, min(box.maxX, frame.maxX - 33)),
-                       y: max(box.minY, min(box.maxY, frame.maxY - max(28, frame.height * 0.05))))
+        home = CGPoint(x: max(box.minX, min(box.maxX, frame.maxX - max(30, frame.width * 0.053))),
+                       y: max(box.minY, min(box.maxY, frame.maxY - max(26, frame.height * 0.04))))
     }
 
     func point(x: Double, y: Double) -> CGPoint {
@@ -185,5 +186,53 @@ struct DuoButtonBounds {
     func unit(_ point: CGPoint) -> CGPoint {
         CGPoint(x: (point.x - limits.minX) / max(1, limits.width),
                 y: (point.y - limits.minY) / max(1, limits.height))
+    }
+}
+
+/// Only the Duo's cover forces the floating control off. Portrait uses the
+/// whole space below the shortcuts, regardless of the compact trackpad option.
+struct DuoLayout {
+    let cover: Bool
+    let portrait: Bool
+
+    init(size: CGSize, duo: Bool, closed: Bool, table: Bool, zoom: Bool) {
+        cover = !table && (closed || (duo && min(size.width, size.height) < 500))
+        portrait = (duo || closed) && !table && !zoom && size.height >= size.width
+    }
+
+    var pinBar: Bool { portrait || cover }
+
+    static func keyboardRect(size: CGSize, toolbarY: CGFloat) -> CGRect {
+        let start = toolbarY + 54 + 6
+        return CGRect(x: 0, y: start, width: size.width, height: max(1, size.height - start))
+    }
+
+    // Only the two top corners change. Leave the guest's aspect, touch
+    // transform, lower corners and single-point keyline unchanged.
+    static func topRadius(width: CGFloat) -> CGFloat {
+        min(12, max(9, width * 0.018))
+    }
+
+    static func shellRadius(screen: CGRect) -> CGFloat {
+        min(52, topRadius(width: screen.width) + 3 * min(screen.minX, screen.minY))
+    }
+}
+
+/// Exact space taken up by the two rows of shortcuts, Compose and five key rows.
+struct DuoKeyRows {
+    let scale: CGFloat
+    let gap: CGFloat
+    let bottom: CGFloat
+    let spacing: CGFloat
+    let height: CGFloat
+
+    init(size: CGSize, safeBottom: CGFloat, composing: Bool, labelScale: Double) {
+        scale = max(0.78, min(1.18, min(1.1, size.width / 420) * CGFloat(labelScale)))
+        gap = max(4, 6 * scale)
+        spacing = max(3.5, 4 * scale)
+        bottom = max(8, safeBottom)
+        let toolbar = 26 + 4 + max(24 * scale, 22) + 2
+        let reserved = 7 + bottom + toolbar + gap + (composing ? 30 + gap : 0)
+        height = max(1, (size.height - reserved - 4 * spacing) / 5)
     }
 }

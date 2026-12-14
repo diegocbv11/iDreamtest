@@ -827,7 +827,7 @@ struct SillControlsTests {
                             for visible in [SessionHUDPolicy.KeyboardPresentation.none, .sill, .systemIME] {
                                 let result = mode.available(phone: phone, docked: desk, running: running,
                                                             availableForInput: active, keyboard: visible)
-                                let eligible = phone && !desk && running && active && visible == .none
+                                let eligible = phone && !desk && running && active && (visible == .none || mode == .floating)
                                 expect(result == (eligible ? mode : .off), "Launcher eligibility")
                             }
                         }
@@ -860,6 +860,46 @@ struct SillControlsTests {
                     expect(area.insetBy(dx: 24, dy: 24).contains(restored), "Hit target within safe area")
                 }
             }
+        }
+
+        for size in [CGSize(width: 440, height: 640), CGSize(width: 640, height: 900),
+                     CGSize(width: 390, height: 844), CGSize(width: 660, height: 960)] {
+            let mode = DuoLayout(size: size, duo: true, closed: size.width < 500, table: false, zoom: false)
+            expect(mode.cover == (size.width < 500), "Cover suppresses floating controls")
+            expect(mode.portrait && mode.pinBar, "Both vertical views keep the shortcut bar")
+            let table = DuoLayout(size: size, duo: true, closed: false, table: true, zoom: false)
+            expect(!table.pinBar && !table.cover, "Keep notebook controls separate")
+            let toolbar = (size.width - 12) * 1320 / 1920 + 16
+            let rect = DuoLayout.keyboardRect(size: size, toolbarY: toolbar)
+            expect(rect.minY == toolbar + 60 && rect.maxY == size.height, "No overlap or unused bottom")
+            expect(rect.width == size.width, "Keyboard fills the device")
+            for inset: CGFloat in [0, 21, 34] {
+                for composing in [true, false] {
+                    for zoom in [0.7, 1, 1.35] {
+                        let keys = DuoKeyRows(size: rect.size, safeBottom: inset, composing: composing, labelScale: zoom)
+                        let bar = 26 + 4 + max(keys.scale * 24, 22) + 2
+                        let controls = bar + keys.gap + (composing ? 30 + keys.gap : 0)
+                        let rows = keys.height * 5 + keys.spacing * 4
+                        expect(abs(rows + controls + keys.bottom + 7 - rect.height) < 0.001, "All five rows fit")
+                        expect(keys.height > 15 && keys.bottom >= inset, "Keys clear home indicator")
+                    }
+                }
+            }
+        }
+        let wide = CGSize(width: 1280, height: 900)
+        let wideMode = DuoLayout(size: wide, duo: true, closed: false, table: false, zoom: false)
+        expect(!wideMode.pinBar && !wideMode.cover, "Open landscape retains its floating controls")
+        let shut = DuoLayout(size: wide, duo: true, closed: true, table: false, zoom: false)
+        expect(shut.pinBar && shut.cover, "Closed hinge wins over geometry")
+        let dockButton = DuoButtonBounds(area: CGRect(origin: .zero, size: wide),
+                                         screen: CGRect(x: 0, y: 10, width: 1280, height: 880))
+        expect(abs(dockButton.home.x - 1212) < 3 && abs(dockButton.home.y - 858) < 5, "Right of the Dock")
+        for width: CGFloat in [420, 640, 960] {
+            let screen = SessionHUDPolicy.tableScreen(full: CGSize(width: width, height: width * 1.45), aspect: 1920.0/1320)
+            let top = DuoLayout.topRadius(width: screen.width)
+            expect(top > 8 && top <= 12, "Subtle top corners")
+            let apple = screen.width * 0.014
+            expect(hypot(max(0, top - apple), max(0, top - 4)) < top, "Menu icon clears top curve")
         }
 
         // 5. SessionHUDPolicy hide, reveal, and 4-finger toggle rules.

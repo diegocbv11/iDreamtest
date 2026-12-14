@@ -56,6 +56,9 @@ final class SillKeyboardController: ObservableObject {
 struct SillVirtualKeyboardView: View {
     @ObservedObject var controller: SillKeyboardController
     var docked = false
+    var portraitBottom: CGFloat? = nil
+    private var pinned: Bool { portraitBottom != nil }
+    @AppStorage("duo.portraitLabels") private var portraitLabels = 1.0
     let onSwitchToIME: () -> Void
     let onDismiss: () -> Void
 
@@ -88,12 +91,15 @@ struct SillVirtualKeyboardView: View {
             let maxAllowedWidth = max(container.width - 8, 220)
             let minAllowedWidth = isPad ? min(375, maxAllowedWidth) : min(250, maxAllowedWidth)
             let baseDeckWidth: CGFloat = isPad ? 580 : min(max(container.width - 10, minAllowedWidth), 430)
-            let deckWidth = docked ? container.width : min(max(baseDeckWidth * CGFloat(liveScale), minAllowedWidth), maxAllowedWidth)
-            let s = docked ? min(deckWidth / 450, container.height / 164, 1.18) : deckWidth / (isPad ? 580 : 420)
+            let fixed = portraitBottom.map {
+                DuoKeyRows(size: container, safeBottom: $0, composing: showCompose, labelScale: portraitLabels)
+            }
+            let deckWidth = docked || pinned ? container.width : min(max(baseDeckWidth * CGFloat(liveScale), minAllowedWidth), maxAllowedWidth)
+            let s = fixed?.scale ?? (docked ? min(deckWidth / 450, container.height / 164, 1.18) : deckWidth / (isPad ? 580 : 420))
             let rowSpacing: CGFloat = docked ? max(3, 4 * s) : max((isPad ? 5.5 : 4) * s, 3.5)
             let inset: CGFloat = docked ? rowSpacing : 7
-            let bottomInset: CGFloat = docked ? inset : max(10 * s, 8)
-            let keyHeight: CGFloat = docked ? max(1, (container.height - inset - bottomInset - rowSpacing * 4) / 5) : (isPad ? 40 : 34) * s
+            let bottomInset: CGFloat = fixed?.bottom ?? (docked ? inset : max(10 * s, 8))
+            let keyHeight: CGFloat = fixed?.height ?? (docked ? max(1, (container.height - inset - bottomInset - rowSpacing * 4) / 5) : (isPad ? 40 : 34) * s)
             let keySpacing: CGFloat = max((isPad ? 5 : 3.5) * s, 2.5)
             let keyRadius: CGFloat = max((isPad ? 7.5 : 6) * s, 5)
             let deckPaddingH: CGFloat = docked ? inset : max((isPad ? 10 : 7) * s, 6)
@@ -152,7 +158,7 @@ struct SillVirtualKeyboardView: View {
             .padding(.horizontal, deckPaddingH)
             .padding(.top, inset)
             .padding(.bottom, bottomInset)
-            .frame(width: deckWidth, height: docked ? container.height : nil)
+            .frame(width: deckWidth, height: docked || pinned ? container.height : nil)
             .background {
                 if docked {
                     RoundedRectangle(cornerRadius: deckRadius, style: .continuous).fill(Color(white: 0.075))
@@ -161,7 +167,7 @@ struct SillVirtualKeyboardView: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if !docked { cornerResizeHandle(baseDeckWidth: baseDeckWidth) }
+                if !docked && !pinned { cornerResizeHandle(baseDeckWidth: baseDeckWidth) }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: deckRadius, style: .continuous)
@@ -175,16 +181,16 @@ struct SillVirtualKeyboardView: View {
                     )
                     .allowsHitTesting(false)
             }
-            .shadow(color: Color.black.opacity(0.42), radius: docked ? 1 : 26, y: docked ? 1 : 10)
+            .shadow(color: Color.black.opacity(0.42), radius: docked || pinned ? 1 : 26, y: docked || pinned ? 1 : 10)
             .environment(\.colorScheme, .dark)
-            .position(x: docked ? container.width / 2 : centerX, y: docked ? container.height / 2 : centerY)
+            .position(x: docked || pinned ? container.width / 2 : centerX, y: docked || pinned ? container.height / 2 : centerY)
             .gesture(
                 MagnificationGesture()
                     .updating($pinchScale) { value, state, _ in
                         state = value
                     }
                     .onEnded { value in
-                        if !docked { savedScale = clampedScale(savedScale * Double(value)) }
+                        if !docked && !pinned { savedScale = clampedScale(savedScale * Double(value)) }
                     }
             )
         }
@@ -250,7 +256,8 @@ struct SillVirtualKeyboardView: View {
                 HStack(spacing: 2) {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        savedScale = clampedScale(savedScale - 0.10)
+                        if pinned { portraitLabels = max(0.7, portraitLabels - 0.10) }
+                        else { savedScale = clampedScale(savedScale - 0.10) }
                     } label: {
                         Text("A-")
                             .font(.system(size: 11 * c, weight: .semibold, design: .rounded))
@@ -264,7 +271,8 @@ struct SillVirtualKeyboardView: View {
 
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        savedScale = clampedScale(savedScale + 0.10)
+                        if pinned { portraitLabels = min(1.35, portraitLabels + 0.10) }
+                        else { savedScale = clampedScale(savedScale + 0.10) }
                     } label: {
                         Text("A+")
                             .font(.system(size: 11 * c, weight: .semibold, design: .rounded))
@@ -312,7 +320,7 @@ struct SillVirtualKeyboardView: View {
             }
             .frame(width: innerWidth)
             .overlay {
-                if !docked {
+                if !docked && !pinned {
                     // Keep the drag gesture clear of the buttons on both sides.
                     HStack(spacing: 6) {
                         Capsule()
@@ -469,7 +477,7 @@ struct SillVirtualKeyboardView: View {
         let totalWeight = keys.reduce(0.0) { $0 + $1.weight }
         let usableLeftWidth = max(leftWidth - keySpacing * CGFloat(max(keys.count - 1, 0)), 1)
         let arrowKeyWidth = max((arrowClusterWidth - arrowSpacing * 2) / 3, 18)
-        let halfArrowHeight = max((keyHeight - 2.5) / 2, docked ? 1 : 12)
+        let halfArrowHeight = max((keyHeight - 2.5) / 2, docked || pinned ? 1 : 12)
 
         return HStack(spacing: keySpacing) {
             // Bottom-left Globe key: switches macOS input source (⌃Space)

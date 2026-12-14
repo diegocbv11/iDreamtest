@@ -127,6 +127,13 @@ static BOOL focusedAtPointer(void) {
     login.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItemWithTitle:@"Sair do DuoFocus" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
     self.item.menu = menu;
+    // Register only on explicit installation. Never undo a subsequent
+    // preference change when the user reopens the companion.
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--enable-at-login"]) {
+        SMAppServiceStatus status = SMAppService.mainAppService.status;
+        if (status == SMAppServiceStatusRequiresApproval) [SMAppService openSystemSettingsLoginItems];
+        else if (status != SMAppServiceStatusEnabled) [self login:login];
+    }
     [self access:nil];
     NSURLSessionConfiguration *cfg = NSURLSessionConfiguration.ephemeralSessionConfiguration;
     cfg.connectionProxyDictionary = @{};

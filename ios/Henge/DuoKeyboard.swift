@@ -12,7 +12,7 @@ struct DuoKeyboardOptions: View {
         Toggle("Abrir teclado ao tocar em campos", isOn: selection(.fields))
             .disabled(mode == .floating)
         Text(mode == .floating
-             ? "O Mac inicia com toque direto. Toque com quatro dedos para mudar para o mouse. Arraste o botão para movê-lo. O botão fica oculto no modo mesa."
+             ? "O Mac inicia com toque direto. Toque com quatro dedos para mudar para o mouse. Arraste o botão para movê-lo. Toque no X para fechar o teclado. Com o Duo fechado, use a barra de atalhos. No modo mesa, use o teclado integrado."
              : "Para detectar campos, instale o DuoFocus no Mac virtual em Detalhes › Teclado. Use quatro dedos para mostrar a barra. Os dois atalhos ficam suspensos no modo mesa.")
             .font(.footnote).foregroundStyle(.secondary)
     }
@@ -32,7 +32,7 @@ enum DuoField {
 
     // Download the signed guest bundle from the VM-only share. The user explicitly
     // runs the command in Terminal. Don't submit commands to an unknown surface.
-    static let install = "mkdir -p ~/Applications && cd ~/Applications && curl -fsS --noproxy '*' http://10.0.2.4/.henge/DuoFocus.zip -o DuoFocus.zip && unzip -nq DuoFocus.zip && open DuoFocus.app"
+    static let install = "mkdir -p ~/Applications && cd ~/Applications && curl -fsS --noproxy '*' http://10.0.2.4/.henge/DuoFocus.zip -o DuoFocus.zip && unzip -oq DuoFocus.zip && open DuoFocus.app --args --enable-at-login"
 }
 
 struct DuoFocusSetup: View {
@@ -42,7 +42,7 @@ struct DuoFocusSetup: View {
     var body: some View {
         Section("Teclado") {
             LabeledContent("DuoFocus", value: connected ? "Conectado" : "Aguardando o Mac e a autorização")
-            Text("No Terminal do Mac virtual, execute o comando abaixo uma vez. Ele abre o auxiliar em ~/Applications. Autorize DuoFocus em Privacidade e Segurança › Acessibilidade. No ícone do teclado do Mac, marque “Abrir ao iniciar sessão” para usar após reiniciar.")
+            Text("Se o DuoFocus já estiver aberto, saia pelo ícone do teclado no Mac. Execute o comando abaixo no Terminal do Mac virtual para instalar ou atualizar o auxiliar e iniciar junto com a sessão. Autorize a Acessibilidade e confirme os Itens de Início se solicitado. Para desativar, use o menu do DuoFocus.")
             Text(DuoField.install).font(.footnote.monospaced()).textSelection(.enabled)
             Button(copied ? "Comando copiado" : "Copiar comando") {
                 UIPasteboard.general.string = DuoField.install
@@ -63,11 +63,12 @@ struct DuoFocusSetup: View {
 struct DuoKeyboardButton: View {
     let area: CGRect
     let screen: CGRect
-    let open: () -> Void
+    let opened: Bool
+    let toggle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage("duo.keyButton.x") private var savedX = -1.0
-    @AppStorage("duo.keyButton.y") private var savedY = -1.0
+    @AppStorage("duo.dockButton.x") private var savedX = -1.0
+    @AppStorage("duo.dockButton.y") private var savedY = -1.0
     @GestureState private var drag: CGSize? = nil
 
     var body: some View {
@@ -82,9 +83,11 @@ struct DuoKeyboardButton: View {
                 savedX = unit.x
                 savedY = unit.y
             }
-        let tap = TapGesture().onEnded { open() }
-        Image(systemName: "keyboard")
+        let tap = TapGesture().onEnded { toggle() }
+        Image(systemName: opened ? "xmark" : "keyboard")
             .font(.system(size: 18, weight: .medium))
+            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: opened)
             .foregroundStyle(.white)
             .frame(width: 42, height: 42)
             .background(.black.opacity(reduceTransparency ? 0.88 : 0.22), in: Circle())
@@ -96,10 +99,10 @@ struct DuoKeyboardButton: View {
             .frame(width: 48, height: 48)
             .contentShape(Circle())
             .gesture(move.exclusively(before: tap))
-            .accessibilityLabel("Abrir teclado")
+            .accessibilityLabel(opened ? "Fechar teclado" : "Abrir teclado")
             .accessibilityHint("Arraste para reposicionar")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { open() }
+            .accessibilityAction { toggle() }
             .position(location)
     }
 }
