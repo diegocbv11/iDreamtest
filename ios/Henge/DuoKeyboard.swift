@@ -18,16 +18,17 @@ struct DuoKeyboardOptions: View {
     }
 }
 
+// A free function keeps the C callback independent of Swift metatype captures.
+private func duoFieldConfirmed(_ token: UInt64) {
+    DispatchQueue.main.async {
+        NotificationCenter.default.post(name: DuoField.confirmed, object: NSNumber(value: token))
+    }
+}
+
 /// The app gets only the ID of a recent primary tap, never text or field metadata.
 enum DuoField {
     static let confirmed = Notification.Name("henge.duo.confirmedField")
-    static func probe() -> UInt64 {
-        hv_field_tap { token in
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: confirmed, object: NSNumber(value: token))
-            }
-        }
-    }
+    static func probe() -> UInt64 { hv_field_tap(duoFieldConfirmed) }
 
     // Download the signed guest bundle from the VM-only share. The user explicitly
     // runs the command in Terminal. Don't submit commands to an unknown surface.
