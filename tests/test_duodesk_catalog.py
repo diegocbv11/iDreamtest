@@ -12,7 +12,8 @@ assert catalog["sourceLanguage"] == "en"
 entries = catalog["strings"]
 for key, item in entries.items():
     translations = item["localizations"]
-    assert translations["en"]["stringUnit"]["value"] == key
+    english = translations["en"]["stringUnit"]["value"]
+    assert english.strip() and formats.findall(english) == formats.findall(key), key
     pt = translations["pt-BR"]["stringUnit"]
     assert pt["state"] == "translated" and pt["value"].strip(), key
     assert formats.findall(key) == formats.findall(pt["value"]), key
@@ -25,3 +26,7 @@ hid = (root / "devices/xhci.c").read_text().split("linux_to_hid[256] = {", 1)[1]
 codes = [int(x, 16) for x in re.findall(r"0x[0-9a-f]+", hid)]
 assert codes[86] == 0x64 and codes[89] == 0x87
 print(f"Catalog checks passed: {len(entries)} pairs, {len(keys)} literal keys, ISO and ABNT2 HID codes")
+about = entries["DuoDesk — macOS Virtualization for iPadOS & iOS"]["localizations"]
+for language in ["en", "pt-BR"]:
+    assert all(credit in about[language]["stringUnit"]["value"] for credit in ("DuoDesk", "iDream", "Jacob Salih", "Henge"))
+assert 'By Dihtech instagram @dih_tech' in (app / 'SettingsView.swift').read_text()

@@ -4665,13 +4665,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DuoDesk — macOS Virtualization for iPadOS & iOS"
+            "value": "DuoDesk for iPhone and iPad\nBased on iDream by Jacob Salih\nPowered by Henge"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "DuoDesk — Virtualização do macOS para iPadOS e iOS"
+            "value": "DuoDesk para iPhone e iPad\nBaseado no iDream de Jacob Salih\nCom o motor Henge"
           }
         }
       }
