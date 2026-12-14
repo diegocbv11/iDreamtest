@@ -72,7 +72,7 @@ enum JITNetworkAdvice {
                 actions: [.pairAgain, .connectLocalDevVPN])
         }
         guard situation == .cellularOnly else {
-            return JITAdvice(message: "iDream could not connect to this device. Turn on LocalDevVPN first and try again.",
+            return JITAdvice(message: "DuoDesk could not connect to this device. Turn on LocalDevVPN first and try again.",
                              actions: [.connectLocalDevVPN])
         }
         return JITAdvice(
@@ -96,7 +96,7 @@ enum JITRetryPolicy {
 
     /// Shown while waiting to try attempt `nextAttempt` (the first retry is attempt 2).
     static func statusText(nextAttempt: Int) -> String {
-        "Retrying via LocalDevVPN (attempt \(nextAttempt) of \(maxAttempts))…"
+        L10n.format("Retrying via LocalDevVPN (attempt %@ of %@)…", String(describing: nextAttempt), String(describing: maxAttempts))
     }
 
     static func decision(situation: NetworkSituation, problem: JITConnectionProblem, attempt: Int) -> JITRetryDecision {

@@ -54,11 +54,13 @@ final class SillKeyboardController: ObservableObject {
 
 /// Apple iPadOS Floating Keyboard + Magic Keyboard (English + inline iPadOS IME compose).
 struct SillVirtualKeyboardView: View {
+    @Environment(\.locale) private var interfaceLocale
     @ObservedObject var controller: SillKeyboardController
     var docked = false
     var portraitBottom: CGFloat? = nil
     private var pinned: Bool { portraitBottom != nil }
     @AppStorage("duo.portraitLabels") private var portraitLabels = 1.0
+    @AppStorage(DuoKeyLayout.storageKey) private var layout = DuoKeyLayout.us
     let onSwitchToIME: () -> Void
     let onDismiss: () -> Void
 
@@ -84,6 +86,7 @@ struct SillVirtualKeyboardView: View {
     }
 
     var body: some View {
+        let _ = interfaceLocale
         GeometryReader { geo in
             let container = geo.size
             let insets = geo.safeAreaInsets
@@ -136,7 +139,7 @@ struct SillVirtualKeyboardView: View {
                 VStack(spacing: rowSpacing) {
                     ForEach(0..<4, id: \.self) { rowIndex in
                         standardRow(
-                            SillKeyboardLayout.rows[rowIndex],
+                            layout.rows[rowIndex],
                             width: innerWidth,
                             keyHeight: keyHeight,
                             keySpacing: keySpacing,
@@ -145,7 +148,7 @@ struct SillVirtualKeyboardView: View {
                         )
                     }
                     bottomRow(
-                        SillKeyboardLayout.rows[4],
+                        layout.rows[4],
                         width: innerWidth,
                         keyHeight: keyHeight,
                         keySpacing: keySpacing,
@@ -194,6 +197,7 @@ struct SillVirtualKeyboardView: View {
                     }
             )
         }
+        .onChange(of: layout) { _, _ in controller.releaseAll() }
         .onDisappear {
             controller.releaseAll()
         }
@@ -365,9 +369,9 @@ struct SillVirtualKeyboardView: View {
             // Scrollable Mac shortcuts strip
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: max(5 * s, 4)) {
-                    ForEach(SillKeyboardLayout.shortcuts) { shortcut in
+                    ForEach(layout.shortcuts) { shortcut in
                         FloatingShortcutPill(
-                            label: shortcut.label,
+                            label: L10n.text(shortcut.label),
                             symbol: shortcutSymbol(for: shortcut.id),
                             scale: s,
                             reduceMotion: reduceMotion
@@ -771,7 +775,7 @@ private struct AppleFloatingKeycap: View {
             || controller.activeModifiers.contains(SillLinuxKey.rightShift)
 
         if spec.code == SillLinuxKey.space {
-            Text(notebook ? "" : L10n.text("Space"))
+            Text(notebook ? "" : spec.label)
                 .font(.system(size: max(11 * uiScale, 9.5), weight: .regular))
                 .foregroundStyle(Color.white.opacity(0.42))
         } else if let symbol = sfSymbol(for: spec.code, active: isInverted, pressed: isPressed) {

@@ -9,7 +9,7 @@
 		<string>en</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>iDream JIT Helper</string>
+	<string>DuoDesk JIT Helper</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -45,7 +45,7 @@
 		<string>HengeJITHelperHandler</string>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>iDream JIT Helper needs local network access to find the pairing service port on this device.</string>
+	<string>DuoDesk JIT Helper needs local network access to find the pairing service port on this device.</string>
 	<key>XPCService</key>
 	<dict>
 		<key>ServiceType</key>

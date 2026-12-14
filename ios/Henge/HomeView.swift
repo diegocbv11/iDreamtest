@@ -36,13 +36,14 @@ struct HomeView: View {
                         MacHero(
                             mac: mac,
                             jitReady: jitReady,
+                            jitBusy: jit.busy,
                             start: { running = machines.all.first(where: { $0.id == mac.id }) ?? mac },
                             turnOnJIT: { jit.enable() },
                             refreshDrive: {
                                 extStorage.refreshConnection()
                                 machines.refreshExternalMachines()
                             },
-                            jitNote: jitReady ? nil : (JITBootstrap.lastFailure ?? jit.automaticDescription)
+                            jitNote: jitReady ? nil : (jit.busy ? jit.status : (jit.error ?? JITBootstrap.lastFailure ?? jit.automaticDescription))
                         )
                         HStack(spacing: 10) {
                             FactTile(title: L10n.text("Disk Usage"), value: mac.isAvailable ? ByteText.string(UInt64(max(mac.bytesUsed, 0))) : L10n.text("Not Connected"))
@@ -59,7 +60,7 @@ struct HomeView: View {
                 .deskColumn()
             }
             .background(Desk.page)
-            .navigationTitle("iDream")
+            .navigationTitle("DuoDesk")
             .navigationDestination(for: VirtualMac.self) { MacSettingsView(mac: $0) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -124,7 +125,7 @@ struct HomeView: View {
         if moreRam.shouldShowHomeNotice {
             switch moreRam.autoState {
             case .checking:
-                NoticeRow(symbol: "memorychip", text: L10n.text("Automatically enabling iDream max memory entitlement…"), tint: Desk.accentLight)
+                NoticeRow(symbol: "memorychip", text: L10n.text("Automatically enabling DuoDesk max memory entitlement…"), tint: Desk.accentLight)
             case .unlockedPendingRefresh:
                 Button {
                     if let signer = moreRam.installedSignerApp {
@@ -274,6 +275,7 @@ private struct MacHero: View {
     @Environment(\.locale) private var interfaceLocale
     let mac: VirtualMac
     let jitReady: Bool
+    let jitBusy: Bool
     let start: () -> Void
     let turnOnJIT: () -> Void
     let refreshDrive: () -> Void
@@ -355,8 +357,7 @@ private struct MacHero: View {
                         .padding(.horizontal, 5)
                         .padding(.top, 10)
                 }
-                Button(L10n.text("Enable JIT"), action: turnOnJIT)
-                    .buttonStyle(DeskButtonStyle())
+                EnableJITButton(busy: jitBusy, action: turnOnJIT)
                     .padding(.top, 15)
             }
         }

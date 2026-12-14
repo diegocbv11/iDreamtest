@@ -545,7 +545,7 @@ final class ExternalInstallStorage: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let last = url.lastPathComponent
         if !vol.isEmpty && !last.isEmpty && last != "/" && last != vol {
-            return "\(vol) / \(last)"
+            return L10n.format("%@ / %@", String(describing: vol), String(describing: last))
         }
         if !vol.isEmpty { return vol }
         return last.isEmpty ? "External Drive" : last
@@ -615,7 +615,7 @@ final class ExternalInstallStorage: ObservableObject {
             return true
         } catch {
             ExternalDriveRegistry.shared.releaseScopeIfUnused(for: pickedURL, keepURL: folderURL)
-            lastError = "Could not save access permissions for this folder (\(error.localizedDescription))."
+            lastError = L10n.format("Could not save access permissions for this folder (%@).", String(describing: error.localizedDescription))
             HengeLog.log("storage", "bookmark creation failed: \(error.localizedDescription)")
             return false
         }
@@ -779,7 +779,7 @@ final class ExternalInstallStorage: ObservableObject {
         supportsSparseFiles = true
         lastError = nil
         mode = .internalOnly
-        statusMessage = "Safely ejected \"\(driveName)\". All data on the SSD remains intact—you can now safely unplug the USB-C drive."
+        statusMessage = L10n.format("Safely ejected \"%@\". All data on the SSD remains intact—you can now safely unplug the USB-C drive.", String(describing: driveName))
         HengeLog.log("storage", "safely ejected external drive \(driveName)")
         return true
     }
@@ -790,7 +790,7 @@ final class ExternalInstallStorage: ObservableObject {
     ) {
         guard !isClearing else { onComplete(false); return }
         guard !Machines.isVMRunning && !Machines.shared.isBusy else {
-            lastError = "Shut down any running macOS and wait for current operations to finish before clearing iDream data on the external SSD."
+            lastError = "Shut down any running macOS and wait for current operations to finish before clearing DuoDesk data on the external SSD."
             onComplete(false)
             return
         }
@@ -904,15 +904,15 @@ final class ExternalInstallStorage: ObservableObject {
                 )
                 self.refreshConnection()
                 if !finalErrors.isEmpty {
-                    self.lastError = "Some errors occurred while clearing: \(finalErrors.joined(separator: "; "))"
+                    self.lastError = L10n.format("Some errors occurred while clearing: %@", String(describing: finalErrors.joined(separator: "; ")))
                     HengeLog.log("storage", "clear external drive partial error: \(finalErrors.joined(separator: "; "))")
                     onComplete(false)
                 } else if finalFreed == 0 && nothingHandled {
-                    self.statusMessage = "No iDream virtual machines or installer files were found on \"\(driveName)\" (your personal files were not touched)."
+                    self.statusMessage = L10n.format("No DuoDesk virtual machines or installer files were found on \"%@\" (your personal files were not touched).", String(describing: driveName))
                     HengeLog.log("storage", "cleared external drive \(driveName): nothing to remove")
                     onComplete(true)
                 } else {
-                    self.statusMessage = "Cleared iDream data on \"\(driveName)\", freeing \(ByteText.string(UInt64(max(finalFreed, 0)))). All other personal files on the SSD remain intact."
+                    self.statusMessage = "Cleared DuoDesk data on \"\(driveName)\", freeing \(ByteText.string(UInt64(max(finalFreed, 0)))). All other personal files on the SSD remain intact."
                     HengeLog.log("storage", "cleared external drive \(driveName): freed \(finalFreed) bytes")
                     onComplete(true)
                 }

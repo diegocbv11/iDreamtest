@@ -39,7 +39,7 @@ struct InstallView: View {
         case .ejectSSD:
             return L10n.text("Safely eject external SSD?")
         case .clearSSD(let summary):
-            return L10n.format("Erase iDream data on \"%@\"?", String(describing: summary.driveName))
+            return L10n.format("Erase DuoDesk data on \"%@\"?", String(describing: summary.driveName))
         case .none:
             return ""
         }
@@ -103,8 +103,8 @@ struct InstallView: View {
                 case .clearSSD(let summary):
                     Button(
                         summary.totalBytes > 0
-                            ? L10n.format("Erase iDream Data Only (Free %@)", String(describing: ByteText.string(UInt64(summary.totalBytes))))
-                            : L10n.text("Confirm Erase iDream Data"),
+                            ? L10n.format("Erase DuoDesk Data Only (Free %@)", String(describing: ByteText.string(UInt64(summary.totalBytes))))
+                            : L10n.text("Confirm Erase DuoDesk Data"),
                         role: .destructive
                     ) {
                         extStorage.clearAllHengeDataOnDrive(confirmed: summary) { _ in
@@ -120,9 +120,9 @@ struct InstallView: View {
                     Text(L10n.format("Verifies no VMs or active installations are running, then releases access permissions and mount records for \"%@\". All macOS images and personal files on the SSD remain intact.", String(describing: extStorage.effectiveDriveName)))
                 case .clearSSD(let summary):
                     if summary.isEmpty {
-                        Text(L10n.format("No iDream VMs or temporary install files found on \"%@\". Other personal files on your SSD are unaffected.", String(describing: summary.driveName)))
+                        Text(L10n.format("No DuoDesk VMs or temporary install files found on \"%@\". Other personal files on your SSD are unaffected.", String(describing: summary.driveName)))
                     } else {
-                        Text(L10n.format("Deletes only iDream data on \"%@\" (%@ Mac(s)%@, freeing ~%@). All other personal files on your SSD remain intact. This action cannot be undone.", String(describing: summary.driveName), String(describing: summary.machineCount), String(describing: summary.hasInstallFiles ? L10n.text(", including temporary installer files") : ""), String(describing: ByteText.string(UInt64(summary.totalBytes)))))
+                        Text(L10n.format("Deletes only DuoDesk data on \"%@\" (%@ Mac(s)%@, freeing ~%@). All other personal files on your SSD remain intact. This action cannot be undone.", String(describing: summary.driveName), String(describing: summary.machineCount), String(describing: summary.hasInstallFiles ? L10n.text(", including temporary installer files") : ""), String(describing: ByteText.string(UInt64(summary.totalBytes)))))
                     }
                 }
             }
@@ -243,7 +243,7 @@ struct InstallView: View {
                     if extStorage.isClearing {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(L10n.text("Erasing iDream data on SSD…"))
+                            Text(L10n.text("Erasing DuoDesk data on SSD…"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(Desk.dim)
                         }
@@ -398,15 +398,14 @@ struct InstallView: View {
         .buttonStyle(DeskButtonStyle(enabled: canInstall))
         .disabled(!canInstall)
         .padding(.top, 20)
-        Text(spaceCaption)
+        Text(L10n.text(spaceCaption))
             .font(.system(size: 13))
             .foregroundStyle((extStorage.mode.needsExternalDrive && (!extStorage.isConfigured || !extStorage.isConnected)) ? Desk.bad : Desk.dim)
             .multilineTextAlignment(.center)
             .padding(.top, 10)
         if !jitReady && !Device.chipTooOld {
             // Before any Mac exists, this is the only place to ask for JIT (#23).
-            Button(L10n.text("Enable JIT")) { jit.enable() }
-                .buttonStyle(DeskButtonStyle())
+            EnableJITButton(busy: jit.busy) { jit.enable() }
                 .padding(.top, 12)
         }
     }
@@ -421,7 +420,7 @@ struct InstallView: View {
 
     private var spaceCaption: String {
         if Device.chipTooOld { return Device.chipTooOldText }
-        if !jitReady { return JITBootstrap.lastFailure ?? L10n.format("Enable JIT first. %@", String(describing: jit.automaticDescription)) }
+        if !jitReady { return JITBootstrap.lastFailure ?? L10n.format("Enable JIT first. %@", L10n.text(jit.automaticDescription)) }
         if extStorage.mode.needsExternalDrive {
             if !extStorage.isConfigured {
                 return L10n.text("Select an external USB-C SSD folder first, or switch back to \"Internal Storage\".")
@@ -435,27 +434,27 @@ struct InstallView: View {
         let drive = extStorage.configuredName ?? L10n.text("External SSD")
         switch extStorage.mode {
         case .internalOnly:
-            return L10n.format("Keep iDream open during installation. This %@ requires at least %@ of free local space.", String(describing: Device.name), String(describing: internalNeed))
+            return L10n.format("Keep DuoDesk open during installation. This %@ requires at least %@ of free local space.", String(describing: Device.name), String(describing: internalNeed))
         case .externalStaging:
             return L10n.format("Keep drive connected during installation. This %@ needs ~%@ (for the installed system), and \"%@\" needs ~%@ (auto-cleaned after install).", String(describing: Device.name), String(describing: internalNeed), String(describing: drive), String(describing: extNeed))
         case .externalFull:
-            return L10n.format("Keep iDream open and \"%@\" connected during installation. The external drive needs ~%@, while this %@ only needs ~%@ of buffer space; portable across iPads once finished.", String(describing: drive), String(describing: extNeed), String(describing: Device.name), String(describing: internalNeed))
+            return L10n.format("Keep DuoDesk open and \"%@\" connected during installation. The external drive needs ~%@, while this %@ only needs ~%@ of buffer space; portable across iPads once finished.", String(describing: drive), String(describing: extNeed), String(describing: Device.name), String(describing: internalNeed))
         }
     }
 
     private func versionRow(_ r: MacOSRelease) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
+                Text(r.name).font(.system(size: 16, weight: .medium)).foregroundStyle(Desk.text)
                 HStack(spacing: 6) {
-                    Text(r.name).font(.system(size: 16, weight: .medium)).foregroundStyle(Desk.text)
-                    if r.id == "26B123" || r.name.contains("27.2") {
+                    if r.id == "23G93" || r.id == "26B123" || r.name.contains("27.2") {
                         Text(L10n.text("Recommended"))
                             .font(.system(size: 10, weight: .bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Desk.accent.opacity(0.22), in: Capsule())
                             .foregroundStyle(Desk.accentLight)
-                        Text(L10n.text("Tested • Apple ID"))
+                        Text(r.id == "23G93" ? L10n.text("Best Performance") : L10n.text("Tested • Apple ID"))
                             .font(.system(size: 10, weight: .bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -490,7 +489,7 @@ struct InstallView: View {
 
     // MARK: Going
 
-    private static let stages = [L10n.text("Download"), L10n.text("Boot Installer"), L10n.text("Install macOS"), L10n.text("Verify"), L10n.text("Finish")]
+    private static var stages: [String] { [L10n.text("Download"), L10n.text("Boot Installer"), L10n.text("Install macOS"), L10n.text("Verify"), L10n.text("Finish")] }
 
     private var stage: Int {
         switch installer.phase {
@@ -524,7 +523,7 @@ struct InstallView: View {
     @ViewBuilder private var progress: some View {
         let activeRelease = installer.installingReleaseName.isEmpty ? release.name : installer.installingReleaseName
         let activeTarget = installer.installingTargetLabel.isEmpty ? L10n.format("this %@", String(describing: Device.name)) : installer.installingTargetLabel
-        Text(L10n.format("Installing %@ to %@. Please keep iDream open in the foreground.", String(describing: activeRelease), String(describing: activeTarget)))
+        Text(L10n.format("Installing %@ to %@. Please keep DuoDesk open in the foreground.", String(describing: activeRelease), String(describing: activeTarget)))
             .font(.system(size: 16))
             .foregroundStyle(Desk.dim)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -613,7 +612,7 @@ struct InstallView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L10n.text("Installation Incomplete")).font(.system(size: 22, weight: .bold))
             Text(L10n.text(text)).font(.system(size: 15))
-            Text(L10n.text("Force quit iDream from the App Switcher and reopen to retry (only one installation can be initialized per launch)."))
+            Text(L10n.text("Force quit DuoDesk from the App Switcher and reopen to retry (only one installation can be initialized per launch)."))
                 .font(.system(size: 13)).foregroundStyle(Desk.dim)
             Button(L10n.text("Back")) { installer.reset() }.buttonStyle(DeskButtonStyle()).padding(.top, 6)
         }

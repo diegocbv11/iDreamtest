@@ -2,6 +2,7 @@ import Foundation
 
 enum AppLanguage: String, CaseIterable {
     case en = "en"
+    case ptBR = "pt-BR"
 
     static let storageKey = "ipac.interfaceLanguage"
 

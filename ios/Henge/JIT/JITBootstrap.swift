@@ -162,7 +162,7 @@ enum JITBootstrap {
             HengeLog.log("jit", "no trap servicer, but MAP_JIT executes here -- "
                              + "QEMU will map its own buffer")
         } else {
-            lastFailure = "A debugger attached without servicing the JIT memory request, and this device does not allow direct MAP_JIT execution. If you opened iDream from StikDebug's app list without a script or launched it inside a container app, open iDream from the Home Screen and tap \"Enable JIT\" instead."
+            lastFailure = "A debugger attached without servicing the JIT memory request, and this device does not allow direct MAP_JIT execution. If you opened DuoDesk from StikDebug's app list without a script or launched it inside a container app, open DuoDesk from the Home Screen and tap \"Enable JIT\" instead."
         }
         HengeLog.log("jit", ok ? "JIT region secured; it will be handed to QEMU later"
                               : "JIT prewarm FAILED -- StikDebug is not servicing traps")

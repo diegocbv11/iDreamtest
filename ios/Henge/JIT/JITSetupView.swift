@@ -87,7 +87,7 @@ struct JITSetupFlow: View {
                     done: jit.method == .stikDebug) { path.append(.stikDebug) }
                 way(L10n.text("Use TrollStore"), symbol: "sparkles",
                     detail: JITBootstrap.isTrollStoreInstalled ? L10n.text("TrollStore is installed.")
-                        : L10n.text("For devices where iDream was installed via TrollStore."),
+                        : L10n.text("For devices where DuoDesk was installed via TrollStore."),
                     done: jit.method == .trollStore) { path.append(.trollStore) }
                 way(L10n.text("Use Jailbreak (Dopamine)"), symbol: "lock.open",
                     detail: JITBootstrap.debuggedAtLaunch ? L10n.text("JIT was already active at launch.")
@@ -147,15 +147,15 @@ struct JITSetupFlow: View {
 
     private var pairOnDevice: some View {
         page(symbol: "iphone.radiowaves.left.and.right", title: L10n.format("Pair on This %@", String(describing: device)),
-             subtitle: L10n.format("iDream simulates a computer on the local network so your %@ can pair with it just like a Mac.", String(describing: device))) {
+             subtitle: L10n.format("DuoDesk simulates a computer on the local network so your %@ can pair with it just like a Mac.", String(describing: device))) {
             VStack(alignment: .leading, spacing: 14) {
                 point(1, L10n.text("Turn on Wi-Fi, tap **Start Pairing** below, and allow Local Network access."),
                       done: pairing.phase != .idle)
                 point(2, L10n.format("Go to **Settings › Privacy & Security › Developer Mode**, scroll to the bottom, and tap **Pair with %@**.", String(describing: OnDevicePairing.hostName)),
                       done: pairing.isShowingPin || pairedOnDevice)
-                point(3, L10n.text("Enter the pairing code shown by iDream (also delivered via notification banner so you don't need to switch apps)."),
+                point(3, L10n.text("Enter the pairing code shown by DuoDesk (also delivered via notification banner so you don't need to switch apps)."),
                       done: pairedOnDevice)
-                point(4, L10n.text("Return to iDream."), done: pairedOnDevice)
+                point(4, L10n.text("Return to DuoDesk."), done: pairedOnDevice)
             }
             .padding(16).hengeCard()
             pairingStatus
@@ -222,7 +222,7 @@ struct JITSetupFlow: View {
 
     private var importFile: some View {
         page(symbol: "doc.badge.plus", title: L10n.text("Import Pairing File"),
-             subtitle: L10n.format("Generate a pairing file for this %@ on a computer and import it so iDream can connect.", String(describing: device))) {
+             subtitle: L10n.format("Generate a pairing file for this %@ on a computer and import it so DuoDesk can connect.", String(describing: device))) {
             VStack(alignment: .leading, spacing: 14) {
                 point(1, L10n.format("Follow the [StikDebug Pairing Guide](https://github.com/StikDebug/StikDebug-Guide/blob/main/pairing_file.md) on a computer to create a pairing file for this %@.", String(describing: device)),
                       done: jit.pairingSource == .imported)
@@ -251,11 +251,11 @@ struct JITSetupFlow: View {
 
     private var connect: some View {
         page(symbol: "network.badge.shield.half.filled", title: L10n.text("Connect LocalDevVPN"),
-             subtitle: L10n.format("iDream connects to this %@'s debug service via a local loopback VPN (traffic never leaves your device).", String(describing: device))) {
+             subtitle: L10n.format("DuoDesk connects to this %@'s debug service via a local loopback VPN (traffic never leaves your device).", String(describing: device))) {
             VStack(alignment: .leading, spacing: 14) {
                 point(1, L10n.format("Install [LocalDevVPN](%@) from the App Store.", String(describing: LocalDevVPN.appStore.absoluteString)),
                       done: LocalDevVPN.isInstalled)
-                point(2, L10n.text("Tap **Connect LocalDevVPN**; it will automatically return to iDream once connected."))
+                point(2, L10n.text("Tap **Connect LocalDevVPN**; it will automatically return to DuoDesk once connected."))
                 point(3, L10n.text("Keep LocalDevVPN connected until JIT is enabled."))
             }
             .padding(16).hengeCard()
@@ -333,13 +333,13 @@ struct JITSetupFlow: View {
 
     private var stikDebug: some View {
         page(symbol: "ant", title: L10n.text("Use StikDebug"),
-             subtitle: L10n.text("StikDebug acts as an external debugger to grant JIT to iDream automatically.")) {
+             subtitle: L10n.text("StikDebug acts as an external debugger to grant JIT to DuoDesk automatically.")) {
             VStack(alignment: .leading, spacing: 14) {
                 point(1, L10n.text("Install [StikDebug](https://github.com/StikDebug/StikDebug/releases/latest)."),
                       done: JITBootstrap.isStikDebugInstalled)
                 point(2, L10n.format("Import this %@'s pairing file into StikDebug.", String(describing: device)))
                 point(3, L10n.format("Install and connect [LocalDevVPN](%@).", String(describing: LocalDevVPN.appStore.absoluteString)))
-                point(4, L10n.text("When booting a Mac, iDream will jump to StikDebug to attach and return automatically."))
+                point(4, L10n.text("When booting a Mac, DuoDesk will jump to StikDebug to attach and return automatically."))
             }
             .padding(16).hengeCard()
         } actions: {
@@ -358,10 +358,10 @@ struct JITSetupFlow: View {
         page(symbol: "sparkles", title: L10n.text("Use TrollStore"),
              subtitle: L10n.text("Apps installed via TrollStore can enable JIT directly without pairing files or a VPN.")) {
             VStack(alignment: .leading, spacing: 14) {
-                point(1, L10n.text("Install the iDream IPA via TrollStore on a supported iOS / iPadOS version."),
+                point(1, L10n.text("Install the DuoDesk IPA via TrollStore on a supported iOS / iPadOS version."),
                       done: JITBootstrap.isInstalledWithTrollStore)
                 point(2, L10n.text("Enable \"URL Scheme\" inside TrollStore Settings."))
-                point(3, L10n.text("When booting a Mac, iDream will briefly invoke TrollStore to attach JIT."))
+                point(3, L10n.text("When booting a Mac, DuoDesk will briefly invoke TrollStore to attach JIT."))
             }
             .padding(16).hengeCard()
             if !JITBootstrap.isTrollStoreInstalled {
@@ -387,12 +387,12 @@ struct JITSetupFlow: View {
             VStack(alignment: .leading, spacing: 14) {
                 point(1, L10n.text("Open Dopamine and go to Settings."), done: JITBootstrap.isJailbroken)
                 point(2, L10n.text("Enable \"Allow JIT in Apps\"."))
-                point(3, L10n.text("Force quit iDream and reopen it (applies at launch)."),
+                point(3, L10n.text("Force quit DuoDesk and reopen it (applies at launch)."),
                       done: JITBootstrap.debuggedAtLaunch)
             }
             .padding(16).hengeCard()
             if JITBootstrap.debuggedAtLaunch {
-                Label(L10n.text("iDream launched with debug flags active; JIT is ready."), systemImage: "checkmark.circle.fill")
+                Label(L10n.text("DuoDesk launched with debug flags active; JIT is ready."), systemImage: "checkmark.circle.fill")
                     .font(.system(size: 13)).foregroundStyle(.green)
             } else if !JITBootstrap.isJailbroken {
                 Label(L10n.format("No jailbreak environment detected on this %@.", String(describing: device)), systemImage: "info.circle")

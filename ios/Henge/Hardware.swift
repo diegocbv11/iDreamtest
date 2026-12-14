@@ -103,7 +103,7 @@ enum Device {
     }()
 
     static var chipTooOldText: String {
-        L10n.format("This %@ cannot run macOS. iDream requires an A14, M1, or newer chip.", name)
+        L10n.format("This %@ cannot run macOS. DuoDesk requires an A14, M1, or newer chip.", name)
     }
 
     /// What this device is called and the chip it has, for a Mac that reports its host

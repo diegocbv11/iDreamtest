@@ -15,18 +15,18 @@ struct AppLanguageTests {
         }
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        expect(AppLanguage.read(from: defaults) == .zhHant, "New installs use Traditional Chinese")
+        expect(AppLanguage.read(from: defaults) == .en, "New installs use English")
         defaults.set("unsupported-language", forKey: AppLanguage.storageKey)
-        expect(AppLanguage.read(from: defaults) == .zhHant, "Unknown preferences fall back to Chinese")
+        expect(AppLanguage.read(from: defaults) == .en, "Unknown preferences fall back to English")
         defaults.set(42, forKey: AppLanguage.storageKey)
-        expect(AppLanguage.read(from: defaults) == .zhHant, "Invalid preferences do not crash")
+        expect(AppLanguage.read(from: defaults) == .en, "Invalid preferences do not crash")
         for language in AppLanguage.allCases {
             language.save(to: defaults)
             expect(AppLanguage.read(from: defaults) == language, "The language choice persists")
             expect(defaults.string(forKey: AppLanguage.storageKey) == language.rawValue,
                    "Storage uses stable language identifiers")
         }
-        expect(AppLanguage.zhHant.locale.identifier == "zh-Hant", "Chinese locale is explicit")
+        expect(AppLanguage.ptBR.locale.identifier == "pt-BR", "Portuguese locale is explicit")
         expect(AppLanguage.en.locale.identifier == "en", "English locale is explicit")
         expect(L10n.text("nonlocalized technical ID", language: .en) == "nonlocalized technical ID",
                "Unknown keys retain their original value")
@@ -45,31 +45,13 @@ struct AppLanguageTests {
             expect(bundle.path(forResource: language.rawValue, ofType: "lproj") != nil,
                    "Both language resources are compiled")
         }
-        expect(L10n.text("介面語言", language: .zhHant, bundle: bundle) == "介面語言",
-               "The Chinese catalog resolves independently of the host language")
-        let english = L10n.text("介面語言", language: .en, bundle: bundle)
-        expect(english != "介面語言" && !english.isEmpty, "The English catalog is actually loaded")
-        expect(L10n.text("介面語言", language: .zhHant, bundle: bundle) == "介面語言",
-               "Switching back does not reuse a stale English bundle")
-        expect(L10n.text("missing catalog key", language: .en, bundle: bundle) == "missing catalog key",
-               "Missing translations preserve the original label")
-        let failure = "file not found: My App.app"
-        let translatedFailure = L10n.format("無法開啟：%@", arguments: [failure],
-                                           language: .en, bundle: bundle)
-        expect(!translatedFailure.hasPrefix("無法開啟") && translatedFailure.contains(failure),
-               "Dynamic error labels translate while preserving raw technical details")
-        expect(L10n.format("無法開啟：%@", arguments: [failure], language: .zhHant, bundle: bundle)
-               == "無法開啟：\(failure)", "Dynamic error labels can switch back to Chinese")
-        let compactKey = "JIT 中繼資料緊湊儲存（實驗性）"
-        expect(L10n.text(compactKey, language: .en, bundle: bundle) != compactKey,
-               "The compact JIT preference has a real English translation")
-        let sillKey = "已切換為 Sill 多指觸控板模式"
-        expect(L10n.text(sillKey, language: .en, bundle: bundle) != sillKey,
-               "Sill touch mode toast has a real English translation")
-        let imeKey = "中/英 IME"
-        expect(L10n.text(imeKey, language: .en, bundle: bundle) == "EN/IME",
-               "Sill IME button translates to EN/IME")
-
+        for (key, value) in [("App language", "Idioma do app"), ("Enable JIT", "Ativar JIT"),
+                             ("Best Performance", "Melhor desempenho"), ("Settings", "Ajustes")] {
+            expect(L10n.text(key, language: .ptBR, bundle: bundle) == value, "Portuguese catalog")
+            expect(L10n.text(key, language: .en, bundle: bundle) == key, "Switch back to English")
+        }
+        expect(L10n.format("Unable to open: %@", arguments: ["abc.app"], language: .ptBR, bundle: bundle)
+               == "Não foi possível abrir: abc.app", "Keep dynamic details intact")
         print("App language: \(checks) checks passed")
     }
 }

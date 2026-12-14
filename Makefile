@@ -319,7 +319,7 @@ test-display-routing: $(B)/test_display_targets $(B)/test_display_router $(B)/te
 .PHONY: test-display-routing
 
 # What the JIT setup tells the user and when it retries by itself, for each kind of network path and helper error.
-$(B)/test_jit_advice: ios/Henge/JIT/JITNetworkAdvice.swift tests/test_jit_advice.swift | $(B)
+$(B)/test_jit_advice: ios/Henge/AppLanguage.swift ios/Henge/JIT/JITNetworkAdvice.swift tests/test_jit_advice.swift | $(B)
 	xcrun --sdk macosx swiftc $^ -o $@
 
 test-jit-advice: $(B)/test_jit_advice
@@ -351,10 +351,10 @@ test-more-ram: $(B)/test_more_ram
 .PHONY: test-more-ram
 
 # Cache validation and file ownership use the production Swift helpers.
-$(B)/test_restore_image_validation: ios/Henge/MachineStorageSafety.swift ios/Henge/RestoreImageValidation.swift tests/test_restore_image_validation.swift host/ipsw_validate.h | $(B)
+$(B)/test_restore_image_validation: ios/Henge/AppLanguage.swift ios/Henge/MachineStorageSafety.swift ios/Henge/RestoreImageValidation.swift tests/test_restore_image_validation.swift host/ipsw_validate.h | $(B)
 	xcrun --sdk macosx swiftc -swift-version 5 -warnings-as-errors -import-objc-header host/ipsw_validate.h $(filter %.swift,$^) -o $@
 
-$(B)/test_ranged_download: ios/Henge/MachineStorageSafety.swift ios/Henge/RangedDownload.swift tests/test_ranged_download.swift | $(B)
+$(B)/test_ranged_download: ios/Henge/AppLanguage.swift ios/Henge/MachineStorageSafety.swift ios/Henge/RangedDownload.swift tests/test_ranged_download.swift | $(B)
 	xcrun --sdk macosx swiftc -swift-version 5 -warnings-as-errors $^ -o $@
 
 test-install-safety: $(B)/test_restore_image_validation $(B)/test_ranged_download
@@ -371,7 +371,7 @@ test-ipsw-validation: $(B)/test_ipsw_validation
 	$(B)/test_ipsw_validation
 .PHONY: test-ipsw-validation
 
-$(B)/test_machine_storage_safety: ios/Henge/MachineStorageSafety.swift tests/test_machine_storage_safety.swift | $(B)
+$(B)/test_machine_storage_safety: ios/Henge/AppLanguage.swift ios/Henge/MachineStorageSafety.swift tests/test_machine_storage_safety.swift | $(B)
 	xcrun --sdk macosx swiftc -swift-version 5 -warnings-as-errors -parse-as-library $^ -o $@
 
 $(B)/test_virtual_mac_memory: ios/Henge/AppLanguage.swift ios/Henge/GuestRAMBudget.swift ios/Henge/VirtualMac.swift ios/Henge/PortableMachineManifest.swift ios/Henge/GuestMemory.swift tests/test_virtual_mac_memory.swift | $(B)

@@ -79,7 +79,7 @@ import UserNotifications
         guard Self.isSupported, !active, session == nil else { return }
         var error: UnsafeMutablePointer<CChar>?
         guard let session = husk_rppairing_new(Self.hostName, &error) else {
-            fail(Self.take(error) ?? "iDream could not open the local pairing port.")
+            fail(Self.take(error) ?? "DuoDesk could not open the local pairing port.")
             return
         }
         self.session = session
@@ -140,12 +140,12 @@ import UserNotifications
         log("code shown")
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), let task = continued as? BGContinuedProcessingTask {
-            task.updateTitle("Pairing Code \(pin)", subtitle: "Enter this code on this \(Self.deviceKind) to pair with iDream")
+            task.updateTitle(L10n.format("Pairing Code %@", String(describing: pin)), subtitle: L10n.format("Enter this code on this %@ to pair with DuoDesk", String(describing: Self.deviceKind)))
             task.progress.completedUnitCount = 1
         }
         #endif
         if UIApplication.shared.applicationState != .active {
-            notify("iDream Pairing Code: \(pin)", body: "Enter this code on your \(Self.deviceKind) to complete pairing.")
+            notify(L10n.format("DuoDesk Pairing Code: %@", String(describing: pin)), body: L10n.format("Enter this code on your %@ to complete pairing.", String(describing: Self.deviceKind)))
         }
     }
 
@@ -163,16 +163,16 @@ import UserNotifications
                 phase = .paired(device: device ?? "This \(Self.deviceKind)")
                 log("paired")
                 if UIApplication.shared.applicationState != .active {
-                    notify("Paired with iDream", body: "Return to iDream to finish JIT setup.")
+                    notify(L10n.text("Paired with DuoDesk"), body: L10n.text("Return to DuoDesk to finish JIT setup."))
                 }
                 endBackground(success: true)
             } catch {
-                fail("Pairing succeeded, but iDream could not save the pairing file.")
+                fail("Pairing succeeded, but DuoDesk could not save the pairing file.")
             }
         case 2:
             endBackground(success: false)
         default:
-            fail(message.map { "Pairing failed: \($0)" } ?? "Pairing failed. Please try again.")
+            fail(message.map { L10n.format("Pairing failed: %@", String(describing: $0)) } ?? "Pairing failed. Please try again.")
         }
     }
 
@@ -224,8 +224,8 @@ import UserNotifications
         guard active else { return }
         log("advertising failed error=\(error)")
         fail(error == DNSServiceErrorType(kDNSServiceErr_PolicyDenied)
-             ? "iDream needs Local Network access to pair. Go to Settings › Apps › iDream, allow Local Network, and try again."
-             : "iDream could not advertise the pairing service on the local network. Make sure Wi-Fi is turned on and try again.")
+             ? "DuoDesk needs Local Network access to pair. Go to Settings › Apps › DuoDesk, allow Local Network, and try again."
+             : "DuoDesk could not advertise the pairing service on the local network. Make sure Wi-Fi is turned on and try again.")
     }
 
     private func stopAdvertising() {
@@ -243,11 +243,11 @@ import UserNotifications
     }
 
     private func beginBackground() {
-        grace = UIApplication.shared.beginBackgroundTask(withName: "iDream pairing") {
+        grace = UIApplication.shared.beginBackgroundTask(withName: "DuoDesk pairing") {
             MainActor.assumeIsolated {
                 let pairing = OnDevicePairing.shared
                 if pairing.continued == nil && pairing.active {
-                    pairing.cancel(reason: "iOS suspended iDream in the background before pairing finished. Try again and switch to Settings right away to pair.")
+                    pairing.cancel(reason: "iOS suspended DuoDesk in the background before pairing finished. Try again and switch to Settings right away to pair.")
                 }
                 pairing.endGrace()
             }
@@ -271,8 +271,8 @@ import UserNotifications
             guard ok else { log("register refused"); backgroundLimited = true; return }
             registered = identifier
         }
-        let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Pairing with iDream",
-                                                       subtitle: "Settings › Privacy & Security › Developer Mode")
+        let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: L10n.text("Pairing with DuoDesk"),
+                                                       subtitle: L10n.text("Settings › Privacy & Security › Developer Mode"))
         request.strategy = .fail
         do {
             try BGTaskScheduler.shared.submit(request)
@@ -289,7 +289,7 @@ import UserNotifications
         continued = task
         task.progress.totalUnitCount = 2
         if case .pin(let pin) = phase {
-            task.updateTitle("Pairing Code \(pin)", subtitle: "Enter this code on this \(Self.deviceKind) to pair with iDream")
+            task.updateTitle(L10n.format("Pairing Code %@", String(describing: pin)), subtitle: L10n.format("Enter this code on this %@ to pair with DuoDesk", String(describing: Self.deviceKind)))
             task.progress.completedUnitCount = 1
         }
         task.expirationHandler = {

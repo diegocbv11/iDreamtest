@@ -75,21 +75,21 @@ enum HengeBuiltInJIT {
             return
         }
         guard let identifier = helperIdentifier else {
-            fail(2, "This installation is missing the iDream JIT helper extension. Reinstall iDream and keep the App Extension, or use StikDebug instead.")
+            fail(2, "This installation is missing the DuoDesk JIT helper extension. Reinstall DuoDesk and keep the App Extension, or use StikDebug instead.")
             return
         }
         if NSClassFromString("NSExtension") == nil {
             dlopen("/System/Library/Frameworks/ExtensionFoundation.framework/ExtensionFoundation", RTLD_NOW)
         }
         guard let extensionClass = NSClassFromString("NSExtension") else {
-            fail(3, "iOS did not provide the system interface required by the iDream JIT helper.")
+            fail(3, "iOS did not provide the system interface required by the DuoDesk JIT helper.")
             return
         }
         let factory = unsafeBitCast(extensionClass as AnyObject, to: NSExtensionClassShim.self)
         let found: AnyObject
         do { found = try factory.extension(withIdentifier: identifier) }
         catch {
-            fail(2, "Could not find the iDream JIT helper (\(identifier)): \(error.localizedDescription). Please reinstall iDream.")
+            fail(2, L10n.format("Could not find the DuoDesk JIT helper (%@): %@. Please reinstall DuoDesk.", String(describing: identifier), String(describing: error.localizedDescription)))
             return
         }
         guard let data = try? JSONEncoder().encode(request) else {
@@ -133,12 +133,12 @@ private final class HelperRequest {
         shim.setRequestCancellationBlock { [weak self] _, error in
             let message = error?.localizedDescription ?? "Request was cancelled"
             DispatchQueue.main.async { MainActor.assumeIsolated {
-                self?.end(.failure(Self.error(5, "iDream JIT helper stopped: \(message)")))
+                self?.end(.failure(Self.error(5, "DuoDesk JIT helper stopped: \(message)")))
             } }
         }
         shim.setRequestInterruptionBlock { [weak self] _ in
             DispatchQueue.main.async { MainActor.assumeIsolated {
-                self?.end(.failure(Self.error(6, "iDream JIT helper stopped unexpectedly. Please try again.")))
+                self?.end(.failure(Self.error(6, "DuoDesk JIT helper stopped unexpectedly. Please try again.")))
             } }
         }
         let item = NSExtensionItem()
@@ -147,7 +147,7 @@ private final class HelperRequest {
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
                 guard let uuid else {
-                    self.end(.failure(Self.error(7, "Could not start the iDream JIT helper. Reinstall iDream and keep the bundled App Extension.")))
+                    self.end(.failure(Self.error(7, "Could not start the DuoDesk JIT helper. Reinstall DuoDesk and keep the bundled App Extension.")))
                     return
                 }
                 HengeLog.log("jit-helper", "\(self.operation): started \(identifier) as pid "
@@ -160,7 +160,7 @@ private final class HelperRequest {
     private func returned(_ payload: Data?) {
         guard let payload,
               let response = try? JSONDecoder().decode(HengeJITRequest.Response.self, from: payload) else {
-            end(.failure(Self.error(8, "iDream JIT helper exited without returning a result.")))
+            end(.failure(Self.error(8, "DuoDesk JIT helper exited without returning a result.")))
             return
         }
         HengeLog.log("jit-helper", "\(operation): finished success=\(response.success ? 1 : 0)")

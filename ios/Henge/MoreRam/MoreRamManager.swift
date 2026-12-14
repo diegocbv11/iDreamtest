@@ -28,19 +28,19 @@ enum MoreRamError: LocalizedError {
         case .missingProvisioningURLs:
             return "Could not fetch Anisette provisioning URLs from Apple. Please try again later."
         case .invalidServerResponse(let detail):
-            return "Invalid server response: \(detail)"
+            return L10n.format("Invalid server response: %@", String(describing: detail))
         case .missingADIData:
             return "Anisette headers are missing required fields."
         case .provisioningFailed(let reason):
-            return "Anisette device provisioning failed: \(reason)"
+            return L10n.format("Anisette device provisioning failed: %@", String(describing: reason))
         case .notSignedIn:
             return "Sign in with your Apple ID and select a developer team first."
         case .noTeamsFound:
             return "No eligible developer teams found for this Apple ID."
         case .invalidSideStoreFile(let detail):
-            return "Invalid SideStore account file format: \(detail)"
+            return L10n.format("Invalid SideStore account file format: %@", String(describing: detail))
         case .randomGenerationFailed(let status):
-            return "Could not generate a secure device identifier (OSStatus \(status))."
+            return L10n.format("Could not generate a secure device identifier (OSStatus %@).", String(describing: status))
         }
     }
 }
@@ -648,7 +648,7 @@ final class MoreRamCoordinator: ObservableObject {
         dismissedHomePromptBuild = currentBuildTag
     }
 
-    /// Runs automatically once per launch when iDream becomes active.
+    /// Runs automatically once per launch when DuoDesk becomes active.
     func autoUnlockOnLaunchIfNeeded() async {
         if Entitlements.increasedMemory {
             autoState = .alreadyActive
@@ -887,7 +887,7 @@ final class MoreRamCoordinator: ObservableObject {
 
         guard let target = matchedCandidate else {
             requiresManualAppIDSelection = true
-            let notice = "Could not find an App ID matching the current iDream bundle (\(currentBundleID)). Select one manually from the list below."
+            let notice = L10n.format("Could not find an App ID matching the current DuoDesk bundle (%@). Select one manually from the list below.", String(describing: currentBundleID))
             errorMessage = notice
             appendLog(notice)
             if !Entitlements.increasedMemory {
@@ -1016,7 +1016,7 @@ final class MoreRamCoordinator: ObservableObject {
             }
             recordUnlocked(bundleIdentifier: item.bundleIdentifier)
             let extras = appliedCapabilities.contains("EXTENDED_VIRTUAL_ADDRESSING") ? " (including Extended Virtual Addressing)" : ""
-            successBanner = "Automatically enabled the increased memory entitlement\(extras) for \(item.bundleIdentifier) with Apple! Simply tap Refresh once in your signing app for it to take effect permanently."
+            successBanner = L10n.format("Automatically enabled the increased memory entitlement%@ for %@ with Apple! Simply tap Refresh once in your signing app for it to take effect permanently.", String(describing: extras), String(describing: item.bundleIdentifier))
             if item.isCurrentApp {
                 requiresManualAppIDSelection = false
                 autoState = Entitlements.increasedMemory ? .alreadyActive : .unlockedPendingRefresh(item.bundleIdentifier)

@@ -131,12 +131,12 @@ final class JITCoordinator: ObservableObject {
 
     var automaticDescription: String {
         switch resolvedMethod {
-        case .stikDebug: return "StikDebug detected. iDream will open it to enable JIT."
-        case .trollStore: return "TrollStore detected. iDream will enable JIT through it."
+        case .stikDebug: return "StikDebug detected. DuoDesk will open it to enable JIT."
+        case .trollStore: return "TrollStore detected. DuoDesk will enable JIT through it."
         case .jailbreak: return "This device is jailbroken. Enable \"Allow JIT in Apps\" in Dopamine."
         default: return hasPairing
-            ? "iDream will use its paired built-in JIT helper."
-            : "StikDebug, TrollStore, or a jailbreak was not found. iDream will use its built-in JIT helper."
+            ? "DuoDesk will use its paired built-in JIT helper."
+            : "StikDebug, TrollStore, or a jailbreak was not found. DuoDesk will use its built-in JIT helper."
         }
     }
 
@@ -230,12 +230,12 @@ final class JITCoordinator: ObservableObject {
             if JITBootstrap.requestTrollStoreAttach() {
                 awaitTrollStore()
             } else {
-                error = "Could not open TrollStore. Install iDream via TrollStore, or choose another JIT method."
+                error = "Could not open TrollStore. Install DuoDesk via TrollStore, or choose another JIT method."
                 showSetup = true
             }
         case .jailbreak:
             // Nothing to ask: a jailbreak marks an app as debugged as it opens, if it has been told to. Say what to turn on.
-            error = "Enable \"Allow JIT in Apps\" in Dopamine settings, then reopen iDream."
+            error = "Enable \"Allow JIT in Apps\" in Dopamine settings, then reopen DuoDesk."
             showSetup = true
         case .builtIn:
             guard HengeBuiltInJIT.isAvailable, hasPairing else {
@@ -264,7 +264,7 @@ final class JITCoordinator: ObservableObject {
                 log("TrollStore enabled JIT")
             } else {
                 status = nil
-                error = "TrollStore did not enable JIT within 1 minute. Enable \"URL Scheme\" in TrollStore settings and make sure iDream was installed via TrollStore (or has the get-task-allow entitlement)."
+                error = "TrollStore did not enable JIT within 1 minute. Enable \"URL Scheme\" in TrollStore settings and make sure DuoDesk was installed via TrollStore (or has the get-task-allow entitlement)."
                 log("TrollStore did not enable JIT within a minute")
                 showSetup = true
             }
@@ -358,7 +358,7 @@ final class JITCoordinator: ObservableObject {
     func enableBuiltIn(attempt: Int = 1) {
         guard let pairing = builtInPairing() else { return }
         guard let script = JITBootstrap.scriptBase64 else {
-            error = "This installation is missing the iDream JIT script. Please reinstall iDream."
+            error = "This installation is missing the DuoDesk JIT script. Please reinstall DuoDesk."
             return
         }
 
@@ -367,7 +367,7 @@ final class JITCoordinator: ObservableObject {
         error = nil
         connectionProblem = nil
         advice = nil
-        if attempt == 1 { status = "Starting iDream's built-in JIT helper…" }
+        if attempt == 1 { status = "Starting DuoDesk's built-in JIT helper…" }
         log("enabling JIT with the built-in helper" + (attempt > 1 ? " (attempt \(attempt))" : ""))
         var readiness: Timer?
         var finished = false

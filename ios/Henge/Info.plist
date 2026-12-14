@@ -12,7 +12,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>iDream</string>
+	<string>DuoDesk</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -22,9 +22,10 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
+		<string>pt-BR</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>DuoDesk</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -68,13 +69,13 @@
 		<string>_remotepairing._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>iDream uses the front camera to forward video into your virtual Mac and can also intercept volume buttons as mouse clicks.</string>
+	<string>DuoDesk uses the front camera to forward video into your virtual Mac and can also intercept volume buttons as mouse clicks.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>iDream needs Local Network access to pair with this device and enable computer-free JIT acceleration.</string>
+	<string>DuoDesk needs Local Network access to pair with this device and enable computer-free JIT acceleration.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>iDream needs Location access to forward your iPad GPS coordinates to Find My and Maps in your virtual Mac.</string>
+	<string>DuoDesk needs Location access to forward your iPad GPS coordinates to Find My and Maps in your virtual Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>iDream needs Microphone access to pass live audio input into your virtual Mac.</string>
+	<string>DuoDesk needs Microphone access to pass live audio input into your virtual Mac.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,0 +1,74 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoDesk uses the front camera to forward video into your virtual Mac and can also intercept volume buttons as mouse clicks."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoDesk usa a câmera frontal para enviar vídeo ao Mac virtual e pode usar os botões de volume como cliques do mouse."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoDesk needs Local Network access to pair with this device and enable computer-free JIT acceleration."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoDesk precisa de acesso à rede local para emparelhar com este dispositivo e ativar a aceleração JIT sem computador."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoDesk needs Location access to forward your iPad GPS coordinates to Find My and Maps in your virtual Mac."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoDesk precisa da localização para enviar as coordenadas GPS aos apps Buscar e Mapas do Mac virtual."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoDesk needs Microphone access to pass live audio input into your virtual Mac."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoDesk precisa do microfone para enviar áudio ao vivo ao Mac virtual."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -22,7 +22,7 @@ struct MacOSRelease: Identifiable, Hashable {
                      bytes: 12_297 << 20, note: "Compatibility not guaranteed (not actively tested).", macBytes: 23 << 30),
         MacOSRelease(id: "23G93", name: "macOS Sonoma 14.6.1",
                      url: URL(string: "https://updates.cdn-apple.com/2024SummerFCS/fullrestores/062-52859/932E0A8F-6644-4759-82DA-F8FA8DEA806A/UniversalMac_14.6.1_23G93_Restore.ipsw")!,
-                     bytes: 14_106 << 20, note: "Compatibility not guaranteed (not actively tested).", macBytes: 26 << 30),
+                     bytes: 14_106 << 20, note: "Recommended for a lighter workload and responsive everyday use.", macBytes: 26 << 30),
         MacOSRelease(id: "24G90", name: "macOS Sequoia 15.6.1",
                      url: URL(string: "https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-10809/CFD6DD38-DAF0-40DA-854F-31AAD1294C6F/UniversalMac_15.6.1_24G90_Restore.ipsw")!,
                      bytes: 16_035 << 20, note: "Compatibility not guaranteed (not actively tested)."),
@@ -204,10 +204,10 @@ final class Installer: NSObject, ObservableObject {
         machineName = name
         installingReleaseName = release.name
         installingTargetLabel = Self.installingVMOnExternal
-            ? "External SSD \"\(ExternalInstallStorage.shared.configuredName ?? "External SSD")\""
-            : "This \(Device.name)"
+            ? L10n.format("External SSD \"%@\"", String(describing: ExternalInstallStorage.shared.configuredName ?? "External SSD"))
+            : L10n.format("This %@", String(describing: Device.name))
         UIApplication.shared.isIdleTimerDisabled = true // the screen locking would suspend the download and the restore
-        grace = UIApplication.shared.beginBackgroundTask(withName: "iDream install") {
+        grace = UIApplication.shared.beginBackgroundTask(withName: "DuoDesk install") {
             MainActor.assumeIsolated { Installer.shared.endGrace() }
         }
         Task {
@@ -237,7 +237,7 @@ final class Installer: NSObject, ObservableObject {
                 let imageDirectory = Self.imageDirectory
                 let externalStagingRoot = usedExternalFiles ? ExternalInstallStorage.shared.stagingRoot : nil
                 driveName = ExternalInstallStorage.shared.configuredName ?? "External SSD"
-                installingTargetLabel = vmOnExternal ? "External SSD \"\(driveName)\"" : "This \(Device.name)"
+                installingTargetLabel = vmOnExternal ? L10n.format("External SSD \"%@\"", String(describing: driveName)) : L10n.format("This %@", String(describing: Device.name))
                 let rom = try await BootROM.file() // before the long download, so a problem shows up at once
                 HengeLog.log("install", "boot ROM ready (mode=\(mode.rawValue))")
                 let ipsw = try await download(release, directory: imageDirectory, validating: installDriveTarget)
@@ -263,11 +263,11 @@ final class Installer: NSObject, ObservableObject {
                 HengeLog.log("install", "\(name): installed \(release.name) (mode=\(mode.rawValue))")
                 switch mode {
                 case .internalOnly:
-                    phase = .done("Installed \(release.name) to \"\(name)\". Swipe up from the App Switcher to completely close iDream, then reopen it to tap Start.")
+                    phase = .done(L10n.format("Installed %@ to \"%@\". Swipe up from the App Switcher to completely close DuoDesk, then reopen it to tap Start.", String(describing: release.name), String(describing: name)))
                 case .externalStaging:
-                    phase = .done("Installed \(release.name) to \"\(name)\" (internal storage) and automatically cleared temporary installer files from \(driveName). You can now unplug the drive. Swipe up from the App Switcher to completely close iDream, then reopen it to tap Start.")
+                    phase = .done(L10n.format("Installed %@ to \"%@\" (internal storage) and automatically cleared temporary installer files from %@. You can now unplug the drive. Swipe up from the App Switcher to completely close DuoDesk, then reopen it to tap Start.", String(describing: release.name), String(describing: name), String(describing: driveName)))
                 case .externalFull:
-                    phase = .done("Installed \(release.name) completely on \"\(name)\" (External SSD: \(driveName)) and automatically cleared temporary installer files. Make sure the drive stays connected before booting and safely eject before unplugging. Swipe up from the App Switcher to completely close iDream, then reopen it to tap Start.")
+                    phase = .done(L10n.format("Installed %@ completely on \"%@\" (External SSD: %@) and automatically cleared temporary installer files. Make sure the drive stays connected before booting and safely eject before unplugging. Swipe up from the App Switcher to completely close DuoDesk, then reopen it to tap Start.", String(describing: release.name), String(describing: name), String(describing: driveName)))
                 }
             } catch {
                 HengeLog.log("install", "failed: \(error.localizedDescription)")
@@ -306,20 +306,20 @@ final class Installer: NSObject, ObservableObject {
             }
             guard ExternalInstallStorage.shared.isConnected else {
                 let drive = ExternalInstallStorage.shared.configuredName ?? "External SSD"
-                throw message("External SSD (\(drive)) is not connected. Plug in the drive or switch back to Internal Storage.")
+                throw message(L10n.format("External SSD (%@) is not connected. Plug in the drive or switch back to Internal Storage.", String(describing: drive)))
             }
         }
         let free = ExternalInstallStorage.volumeFreeBytes(at: URL(fileURLWithPath: NSHomeDirectory()))
         let needed = Self.internalSpaceNeeded(r)
         if free > 0 && free < needed {
-            throw message("This \(Device.name) needs about \(ByteText.string(UInt64(needed))) of free internal space (\(ByteText.string(UInt64(free))) available).")
+            throw message(L10n.format("This %@ needs about %@ of free internal space (%@ available).", String(describing: Device.name), String(describing: ByteText.string(UInt64(needed))), String(describing: ByteText.string(UInt64(free)))))
         }
         if Self.activeMode.needsExternalDrive {
             let extFree = ExternalInstallStorage.shared.freeBytes
             let extNeeded = Self.externalSpaceNeeded(r, diskGB: diskGB)
             if extFree > 0 && extFree < extNeeded {
                 let drive = ExternalInstallStorage.shared.configuredName ?? "External SSD"
-                throw message("\"\(drive)\" needs about \(ByteText.string(UInt64(extNeeded))) of free space (only \(ByteText.string(UInt64(extFree))) available).")
+                throw message(L10n.format("\"%@\" needs about %@ of free space (only %@ available).", String(describing: drive), String(describing: ByteText.string(UInt64(extNeeded))), String(describing: ByteText.string(UInt64(extFree)))))
             }
         }
     }
@@ -368,7 +368,7 @@ final class Installer: NSObject, ObservableObject {
                 try Task.checkCancellation()
                 if FileManager.default.fileExists(atPath: dest.path) {
                     guard RestoreImageValidation.isManagedFile(dest, in: directory) else {
-                        throw message("The image destination is not a regular file managed by iDream; the existing file was kept.")
+                        throw message("The image destination is not a regular file managed by DuoDesk; the existing file was kept.")
                     }
                     _ = try MachineStorageSafety.removeRegularFile(dest, approvedRoot: approvedRoot, validating: driveTarget)
                 }
@@ -414,7 +414,7 @@ final class Installer: NSObject, ObservableObject {
             mac.externalFolderBookmark = bookmark
             mac.externalDriveName = driveName
             guard ExternalDriveRegistry.shared.resolveAndRegister(id: mac.id, bookmark: bookmark) != nil else {
-                throw message("Cannot access \"\(driveName)\". Make sure the external drive is connected and writable.")
+                throw message(L10n.format("Cannot access \"%@\". Make sure the external drive is connected and writable.", String(describing: driveName)))
             }
         }
         (mac.screenWidth, mac.screenHeight) = Device.fittingScreen
@@ -519,7 +519,7 @@ final class Installer: NSObject, ObservableObject {
                 // little after; a stop with no result after that is a failure.
                 for _ in 0..<90 where henge_install_step() < 100 { try await Task.sleep(nanoseconds: 1_000_000_000) }
                 if henge_install_step() == 100 { break }
-                throw message("The virtual machine stopped unexpectedly during installation (\(String(cString: henge_vm_exit_reason()))).")
+                throw message(L10n.format("The virtual machine stopped unexpectedly during installation (%@).", String(describing: String(cString: henge_vm_exit_reason()))))
             }
         }
         // In the list before anything else: stopping the restore system can take a while, and if Henge is

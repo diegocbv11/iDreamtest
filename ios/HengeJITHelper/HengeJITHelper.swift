@@ -86,7 +86,7 @@ private enum HengeJITWork {
                     forceScript: true,
                     preparationProgress: { NSLog("[HengeJIT] prepare: %@", String(describing: $0)) },
                     progress: { NSLog("[HengeJIT] %@", $0) })
-                return .init(success: true, message: "iDream detached cleanly from its built-in JIT helper." + portNote,
+                return .init(success: true, message: "DuoDesk detached cleanly from its built-in JIT helper." + portNote,
                              txmPresent: StikJIT.isTXMPresent)
             case .resetDDI:
                 preconditionFailure("Handled above")
@@ -132,7 +132,7 @@ final class HengeJITHelperHandler: NSObject, NSExtensionRequestHandling {
             if let data, let request = try? JSONDecoder().decode(HengeJITRequest.self, from: data) {
                 response = HengeJITWork.handle(request)
             } else {
-                response = .init(success: false, message: "iDream JIT Helper did not receive request data.",
+                response = .init(success: false, message: "DuoDesk JIT Helper did not receive request data.",
                                  txmPresent: nil)
             }
             let item = NSExtensionItem()

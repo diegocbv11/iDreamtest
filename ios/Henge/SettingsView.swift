@@ -2,21 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct TouchScrollControls: View {
+    @Environment(\.locale) private var interfaceLocale
     @AppStorage(SillTouchEngine.scrollFactorKey) private var speed = SillTouchEngine.defaultScrollFactor
     @AppStorage(SillTouchEngine.glideKey) private var glide = SillTouchEngine.defaultGlide
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let _ = interfaceLocale
         VStack(alignment: .leading, spacing: 6) {
-            LabeledContent("Velocidade da rolagem", value: speed.formatted(.percent.precision(.fractionLength(0))))
+            LabeledContent(L10n.text("Scroll speed"), value: speed.formatted(.percent.precision(.fractionLength(0))))
             Slider(value: $speed, in: 0.01...1, step: 0.01)
-                .accessibilityLabel("Velocidade da rolagem")
-            LabeledContent("Inércia ao soltar", value: glide.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityLabel(L10n.text("Scroll speed"))
+            LabeledContent(L10n.text("Scroll momentum"), value: glide.formatted(.percent.precision(.fractionLength(0))))
             Slider(value: $glide, in: 0...1, step: 0.01)
-                .accessibilityLabel("Inércia ao soltar")
+                .accessibilityLabel(L10n.text("Scroll momentum"))
                 .disabled(reduceMotion)
-            Text(reduceMotion ? "Reduzir Movimento está ativo. A inércia extra está desativada." :
-                 "Use um ou dois dedos no toque direto e dois dedos no trackpad. Acima de 50%, a rolagem fica mais rápida. Com a inércia em 0%, só o macOS controla a desaceleração.")
+            Text(reduceMotion ? L10n.text("Reduce Motion is on. Extra momentum is disabled.") :
+                 L10n.text("Use one or two fingers for Direct Touch and two fingers on the trackpad. Above 50%, scrolling gets faster. At 0% momentum, only macOS controls deceleration."))
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -98,12 +100,12 @@ struct SettingsView: View {
                     Picker(L10n.text("Method"), selection: $jit.method) {
                         ForEach(JITMethod.allCases) { Text(L10n.text($0.title)).tag($0) }
                     }
-                    Text(jit.method == .automatic ? L10n.text(jit.automaticDescription) : L10n.format("iDream will use \"%@\".", L10n.text(jit.method.title)))
+                    Text(jit.method == .automatic ? L10n.text(jit.automaticDescription) : L10n.format("DuoDesk will use \"%@\".", L10n.text(jit.method.title)))
                         .font(.footnote).foregroundStyle(.secondary)
                     Button(L10n.text("Configure JIT")) { jit.showSetup = true }
                     Toggle(L10n.text("Auto-enable JIT on launch"), isOn: $jitAtLaunch)
                     if jitAtLaunch {
-                        Text(L10n.text("If LocalDevVPN is disconnected, iDream will open it to connect and return automatically."))
+                        Text(L10n.text("If LocalDevVPN is disconnected, DuoDesk will open it to connect and return automatically."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     LabeledContent(L10n.text("Code Cache Reservation"), value: L10n.format("%@ MB (allocated per launch)", String(describing: JITBootstrap.jitBytes >> 20)))
@@ -126,7 +128,7 @@ struct SettingsView: View {
                     }
                     Text(Entitlements.increasedMemory
                          ? L10n.text("Increased memory entitlement is active. Once JIT attaches on boot, guest RAM bypasses the app quota via kernel LEDGER_NO_FOOTPRINT.")
-                         : L10n.text("Sign in with your Apple ID or import a SideStore account JSON above, and iDream will enable max memory for the current App ID in the background; then tap Refresh once in your signer."))
+                         : L10n.text("Sign in with your Apple ID or import a SideStore account JSON above, and DuoDesk will enable max memory for the current App ID in the background; then tap Refresh once in your signer."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Desk.card)
@@ -172,36 +174,36 @@ struct SettingsView: View {
                             .pickerStyle(.menu)
                             Toggle(L10n.text("Swap Left/Right Volume Buttons"), isOn: $swapButtons)
                         }
-                        Text(L10n.format("iDream simulates a Magic Trackpad on screen with native macOS multi-touch gestures.\n\n%@", String(describing: inputDescription)))
+                        Text(L10n.format("DuoDesk simulates a Magic Trackpad on screen with native macOS multi-touch gestures.\n\n%@", String(describing: inputDescription)))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .listRowBackground(Desk.card)
                 }
                 if !Device.isPad {
-                    Section("iPhone Duo · Experimental") {
+                    Section(L10n.text("iPhone Duo · Experimental")) {
                         if #available(iOS 27.1, *) {
-                            Toggle("Modo de mesa ao dobrar", isOn: $tableMode)
+                            Toggle(L10n.text("Desk mode when folded"), isOn: $tableMode)
                         }
-                        Picker("Tela aberta", selection: $fullDesktop) {
-                            Text("Tela inteira com cantos visíveis").tag(true)
-                            Text("Original").tag(false)
+                        Picker(L10n.text("Unfolded display"), selection: $fullDesktop) {
+                            Text(L10n.text("Full screen with visible corners")).tag(true)
+                            Text(L10n.text("Original")).tag(false)
                         }
-                        Text("O ajuste novo preserva os quatro cantos sem esticar o macOS. No modo mesa, toque com quatro dedos para alternar entre o teclado e os controles.")
+                        Text(L10n.text("The new fit keeps all four corners visible without stretching macOS. In desk mode, tap with four fingers to switch between the keyboard and controls."))
                             .font(.footnote).foregroundStyle(.secondary)
                         TouchScrollControls()
                         DuoKeyboardOptions()
-                        Toggle("Prévia das teclas", isOn: $keyPreview)
-                        Text("Mostra brevemente cada caractere acima da tecla, inclusive ao digitar senhas no Mac.")
+                        Toggle(L10n.text("Key previews"), isOn: $keyPreview)
+                        Text(L10n.text("Briefly displays each character above its key, even when typing passwords on the Mac."))
                             .font(.footnote).foregroundStyle(.secondary)
-                        Toggle("Trackpad compacto em tela estreita", isOn: $compactPad)
-                        Toggle("Iniciar com a barra oculta", isOn: $cleanScreen)
-                        Text("O modo de mesa requer uma dobradiça compatível. Toque com quatro dedos para mostrar a barra.")
+                        Toggle(L10n.text("Compact trackpad on narrow screens"), isOn: $compactPad)
+                        Toggle(L10n.text("Start with toolbar hidden"), isOn: $cleanScreen)
+                        Text(L10n.text("Desk mode requires a compatible hinge. Tap with four fingers to show the toolbar."))
                             .font(.footnote).foregroundStyle(.secondary)
-                        Toggle("Travar em 120 Hz", isOn: $lock120)
+                        Toggle(L10n.text("Lock at 120 Hz"), isOn: $lock120)
                             .disabled(Device.maxDisplayRefreshHz < 120)
-                        Toggle("Reduzir atividade ao começar a aquecer", isOn: $earlyCooling)
+                        Toggle(L10n.text("Reduce activity as the device warms up"), isOn: $earlyCooling)
                             .disabled(locked120)
-                        Text(locked120 ? "Na próxima inicialização, o iDream pedirá 120 Hz continuamente, inclusive sob pressão térmica. Isso aumenta o consumo e pode aquecer o aparelho. O iOS pode limitar a taxa e o Mac pode produzir menos quadros." : "A redução é gradual. O limite de 60 fps começa no estado sério ou antes com a opção acima. Após 10 s em estado sério, cai para 40 fps (24 no modo de 30 Hz). No estado crítico, o limite é 20 fps.")
+                        Text(locked120 ? L10n.text("At the next startup, DuoDesk will continuously request 120 Hz, even under thermal pressure. This uses more power and may heat the device. iOS may limit the rate and the Mac may produce fewer frames.") : L10n.text("The limit gradually drops to 60 fps in the serious state, or earlier with the option above. After 10 seconds in the serious state, it drops to 40 fps (24 in 30 Hz mode). The critical limit is 20 fps."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -222,7 +224,7 @@ struct SettingsView: View {
                         Text("1 GB").tag(1024)
                         Text("1.5 GB").tag(1536)
                     }
-                    Text(L10n.text("A larger code cache reduces recompilation and improves smoothness (requires restarting iDream); lower this if JIT fails to enable on lower-memory devices."))
+                    Text(L10n.text("A larger code cache reduces recompilation and improves smoothness (requires restarting DuoDesk); lower this if JIT fails to enable on lower-memory devices."))
                         .font(.footnote).foregroundStyle(.secondary)
                     Toggle(isOn: $compactJitMetadata) {
                         Label(L10n.text("Compact JIT Metadata (Experimental)"), systemImage: "memorychip")
@@ -236,7 +238,7 @@ struct SettingsView: View {
                 .listRowBackground(Desk.card)
                 Section(L10n.text("Instant Resume (Background State Freeze)")) {
                     Toggle(L10n.text("Auto-Save State on Background"), isOn: $instantResume)
-                    Text(L10n.text("Compresses and saves the running Mac state when backgrounded so you can resume in seconds even if iOS terminates iDream (experimental)."))
+                    Text(L10n.text("Compresses and saves the running Mac state when backgrounded so you can resume in seconds even if iOS terminates DuoDesk (experimental)."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Desk.card)
@@ -287,7 +289,7 @@ struct SettingsView: View {
                                 ssdDialog = .confirmClear(summary)
                             }
                         } label: {
-                            Label(L10n.text("Erase iDream / Henge Data on SSD…"), systemImage: "trash")
+                            Label(L10n.text("Erase DuoDesk / Henge Data on SSD…"), systemImage: "trash")
                         }
                         .disabled(extStorage.isClearing || machines.isBusy || Machines.isVMRunning)
                     }
@@ -295,7 +297,7 @@ struct SettingsView: View {
                     if extStorage.isClearing {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text(L10n.text("Erasing iDream / Henge data on SSD…")).font(.footnote).foregroundStyle(.secondary)
+                            Text(L10n.text("Erasing DuoDesk / Henge data on SSD…")).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     if let msg = extStorage.statusMessage {
@@ -319,11 +321,12 @@ struct SettingsView: View {
                     ShareLink(item: HengeLog.logFileURL) { Label(L10n.text("Share henge.log"), systemImage: "square.and.arrow.up") }
                 }
                 .listRowBackground(Desk.card)
-                Section(L10n.text("About iDream")) {
+                LanguageAndKeyboardSettings()
+                Section(L10n.text("About DuoDesk")) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("iDream — macOS Virtualization for iPadOS & iOS")
+                        Text(L10n.text("DuoDesk — macOS Virtualization for iPadOS & iOS"))
                             .font(.system(size: 14, weight: .semibold))
-                        Text("© 2026 Jacob Salih (@JacobSalih) • Powered by Henge Engine")
+                        Text(verbatim: "By Dihtech instagram @dih_tech")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -373,5 +376,35 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+private struct LanguageAndKeyboardSettings: View {
+    @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.en.rawValue
+    @AppStorage(DuoKeyLayout.storageKey) private var layout = DuoKeyLayout.us
+    @Environment(\.locale) private var interfaceLocale
+
+    var body: some View {
+        let _ = interfaceLocale
+        Section(L10n.text("Language and Keyboard")) {
+            Picker(L10n.text("App language"), selection: $language) {
+                Text(verbatim: "English").tag(AppLanguage.en.rawValue)
+                Text(verbatim: "Português (Brasil)").tag(AppLanguage.ptBR.rawValue)
+            }
+            .pickerStyle(.menu)
+            Text(L10n.text("Changes take effect immediately in DuoDesk. The language of macOS stays the same."))
+                .font(.footnote).foregroundStyle(.secondary)
+            Picker(L10n.text("Keyboard layout"), selection: $layout) {
+                Text(L10n.text("US (Default)")).tag(DuoKeyLayout.us)
+                Text(L10n.text("Brazilian (ABNT2)")).tag(DuoKeyLayout.abnt2)
+                Text(L10n.text("Spanish (ISO)")).tag(DuoKeyLayout.spanish)
+                Text(L10n.text("German (QWERTZ)")).tag(DuoKeyLayout.german)
+                Text(L10n.text("French (PC AZERTY)")).tag(DuoKeyLayout.french)
+            }
+            .pickerStyle(.menu)
+            Text(L10n.text("Only the virtual keyboard changes. Select the matching input source in System Settings › Keyboard on your Mac so the characters match the keys."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .listRowBackground(Desk.card)
     }
 }

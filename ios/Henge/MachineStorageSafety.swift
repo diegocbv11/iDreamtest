@@ -167,7 +167,7 @@ enum MachineStorageSafety {
             throw failure("External SSD changed or disconnected; cleanup aborted.")
         }
         guard ownsMachine(fd, directoryName: directory.lastPathComponent) else {
-            throw failure("Could not verify that this folder belongs to iDream; no files were deleted.")
+            throw failure("Could not verify that this folder belongs to DuoDesk; no files were deleted.")
         }
         for name in knownMachineEntries {
             var info = stat()
@@ -177,7 +177,7 @@ enum MachineStorageSafety {
             }
             let kind = info.st_mode & S_IFMT
             guard kind == S_IFREG || (name == "restore" && kind == S_IFDIR) else {
-                throw failure("\"\(name)\" is not an expected iDream file; no files were deleted.")
+                throw failure(L10n.format("\"%@\" is not an expected DuoDesk file; no files were deleted.", String(describing: name)))
             }
             if kind == S_IFDIR {
                 let child = openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -195,7 +195,7 @@ enum MachineStorageSafety {
             }
             let kind = info.st_mode & S_IFMT
             guard kind == S_IFREG || (name == "restore" && kind == S_IFDIR) else {
-                throw failure("\"\(name)\" is not an expected iDream file; cleanup stopped to protect your data.")
+                throw failure(L10n.format("\"%@\" is not an expected DuoDesk file; cleanup stopped to protect your data.", String(describing: name)))
             }
             bytes += try removeEntry(name, from: fd, info: info)
         }
@@ -318,7 +318,7 @@ enum MachineStorageSafety {
         guard child >= 0 else { throw posixFailure() }
         defer { close(child) }
         guard ownsMachine(child, directoryName: source.lastPathComponent) else {
-            throw failure("Could not verify that the source folder belongs to iDream; move aborted.")
+            throw failure("Could not verify that the source folder belongs to DuoDesk; move aborted.")
         }
         guard renameatx_np(parent, source.lastPathComponent, parent, destination.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
             throw posixFailure()
@@ -393,7 +393,7 @@ enum MachineStorageSafety {
         }
         guard renameOperation(parent, sourceName, parent, destinationName, flags) == 0 else {
             let error = posixFailure()
-            throw failure("Could not safely finalize export move (\(error.localizedDescription)). Existing backup was not deleted; the new export remains at \"\(sourceName)\" and can be retried or retrieved later.")
+            throw failure(L10n.format("Could not safely finalize export move (%@). Existing backup was not deleted; the new export remains at \"%@\" and can be retried or retrieved later.", String(describing: error.localizedDescription), String(describing: sourceName)))
         }
         guard matchesDirectory(destinationName, in: parent, identity: sourceIdentity),
               backupIdentity.map({ matchesDirectory(sourceName, in: parent, identity: $0) }) ?? true else {

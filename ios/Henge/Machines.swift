@@ -359,7 +359,7 @@ final class Machines: ObservableObject {
 
     private func writeExport(_ mac: VirtualMac) async throws -> URL {
         if mac.isExternal && !ensureExternalAccess(for: mac) {
-            throw message("Connect \"\(mac.externalDriveName ?? "External Drive")\" before exporting \"\(mac.name)\".")
+            throw message(L10n.format("Connect \"%@\" before exporting \"%@\".", String(describing: mac.externalDriveName ?? "External Drive"), String(describing: mac.name)))
         }
         let fm = FileManager.default
         let exports = Self.inbox.appendingPathComponent("Exports", isDirectory: true)
@@ -382,7 +382,7 @@ final class Machines: ObservableObject {
         let free = ExternalInstallStorage.volumeFreeBytes(at: Self.inbox)
         let needed = Int64(used) + (256 << 20)
         if free > 0 && free < needed {
-            throw message("Exporting \"\(mac.name)\" requires about \(ByteText.string(UInt64(needed))) of free space, but this \(Device.name) currently has \(ByteText.string(UInt64(free))) available. Deleting downloaded macOS restore images can free about 16 GB.")
+            throw message(L10n.format("Exporting \"%@\" requires about %@ of free space, but this %@ currently has %@ available. Deleting downloaded macOS restore images can free about 16 GB.", String(describing: mac.name), String(describing: ByteText.string(UInt64(needed))), String(describing: Device.name), String(describing: ByteText.string(UInt64(free)))))
         }
         try fm.createDirectory(at: partial, withIntermediateDirectories: true)
         var packed = false
@@ -458,14 +458,14 @@ final class Machines: ObservableObject {
         let safeGB = min(max(64, targetGB), 512)
         let newBytes = Int64(safeGB) << 30
         if mac.isExternal && !ensureExternalAccess(for: mac) {
-            lastError = "Connect \"\(mac.externalDriveName ?? "External Drive")\" before resizing the disk."
+            lastError = L10n.format("Connect \"%@\" before resizing the disk.", String(describing: mac.externalDriveName ?? "External Drive"))
             return
         }
         let diskURL = mac.disk
         let approvedRoot = mac.isExternal ? ExternalDriveRegistry.shared.rootFolder(for: mac.id) : Self.root
         let driveTarget = mac.isExternal ? ExternalDriveRegistry.shared.driveTarget(for: mac.id) : nil
         guard let approvedRoot, !mac.isExternal || driveTarget != nil else {
-            lastError = "Could not verify storage permissions for \"\(mac.name)\"."
+            lastError = L10n.format("Could not verify storage permissions for \"%@\".", String(describing: mac.name))
             return
         }
 
@@ -485,7 +485,7 @@ final class Machines: ObservableObject {
                 var updated = mac
                 updated.diskBytes = newBytes
                 update(updated)
-                statusNotice = "Expanded \"\(mac.name)\" disk to \(safeGB) GB. Start macOS and run in Terminal: sudo diskutil apfs resizeContainer disk0s2 0"
+                statusNotice = L10n.format("Expanded \"%@\" disk to %@ GB. Start macOS and run in Terminal: sudo diskutil apfs resizeContainer disk0s2 0", String(describing: mac.name), String(describing: safeGB))
                 HengeLog.log("machines", "expanded \(mac.name) disk to \(safeGB) GB")
                 onComplete(updated)
             } catch {
@@ -513,7 +513,7 @@ final class Machines: ObservableObject {
             }
             let oldBytes = Int64(st.st_size)
             guard newBytes > oldBytes else {
-                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: "New disk size must be larger than the current disk (\(oldBytes >> 30) GB). Shrinking an existing macOS volume is not supported."])
+                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: L10n.format("New disk size must be larger than the current disk (%@ GB). Shrinking an existing macOS volume is not supported.", String(describing: oldBytes >> 30))])
             }
             guard newBytes % 512 == 0 else {
                 throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Target disk size must be 512-byte sector aligned."])
@@ -524,7 +524,7 @@ final class Machines: ObservableObject {
             let supportsSparse = (try? diskURL.deletingLastPathComponent().resourceValues(forKeys: [.volumeSupportsSparseFilesKey]))?.volumeSupportsSparseFiles ?? true
             let requiredFree = supportsSparse ? (256 << 20) : (deltaBytes + (512 << 20))
             if freeBytes > 0 && freeBytes < requiredFree {
-                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Insufficient free storage to expand disk (need about \(ByteText.string(UInt64(requiredFree))), \(ByteText.string(UInt64(freeBytes))) available)."])
+                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: L10n.format("Insufficient free storage to expand disk (need about %@, %@ available).", String(describing: ByteText.string(UInt64(requiredFree))), String(describing: ByteText.string(UInt64(freeBytes))))])
             }
 
             var mbr = Data(count: 512)
@@ -541,7 +541,7 @@ final class Machines: ObservableObject {
 
             let headerSize = Int(readUInt32LE(primaryGPT, at: 12))
             guard headerSize >= 92, headerSize <= 512 else {
-                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unsupported GPT header size (\(headerSize))."])
+                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: L10n.format("Unsupported GPT header size (%@).", String(describing: headerSize))])
             }
             let oldAltLBA = readUInt64LE(primaryGPT, at: 32)
             let partEntryLBA = readUInt64LE(primaryGPT, at: 72)
@@ -777,7 +777,7 @@ final class Machines: ObservableObject {
                 ejected.insert(id)
                 explicitlyEjectedIDs = ejected
             }
-            statusNotice = "Unmounted \"\(mac.name)\" from this \(Device.name) (SSD data remains intact). Because other Macs on the same drive are still mounted, go to Settings → Safely Eject SSD before unplugging the USB-C drive."
+            statusNotice = L10n.format("Unmounted \"%@\" from this %@ (SSD data remains intact). Because other Macs on the same drive are still mounted, go to Settings → Safely Eject SSD before unplugging the USB-C drive.", String(describing: mac.name), String(describing: Device.name))
         } else {
             ExternalDriveRegistry.shared.unregister(
                 id: id,
@@ -795,7 +795,7 @@ final class Machines: ObservableObject {
             } else {
                 clearEjectedFlag(for: id)
             }
-            statusNotice = "Safely ejected \"\(mac.name)\". All system and user data on the external SSD remains intact; you can now safely unplug the drive."
+            statusNotice = L10n.format("Safely ejected \"%@\". All system and user data on the external SSD remains intact; you can now safely unplug the drive.", String(describing: mac.name))
         }
         save()
         lastError = nil
@@ -883,7 +883,7 @@ final class Machines: ObservableObject {
             await MainActor.run {
                 self.deleting = nil
                 if let finalError {
-                    self.lastError = "Failed to delete \"\(mac.name)\": \(finalError.localizedDescription)"
+                    self.lastError = L10n.format("Failed to delete \"%@\": %@", String(describing: mac.name), String(describing: finalError.localizedDescription))
                     HengeLog.log("machines", "delete of \(mac.name) failed: \(finalError.localizedDescription)")
                     onComplete(false)
                     return
@@ -968,7 +968,7 @@ final class Machines: ObservableObject {
         }
         guard let matchedDir = candidateDir else {
             ExternalDriveRegistry.shared.releaseScopeIfUnused(for: pickedURL, keepURL: ExternalInstallStorage.shared.folderURL)
-            lastError = "Could not find disk image (disk.img) for \"\(mac.name)\" in that folder."
+            lastError = L10n.format("Could not find disk image (disk.img) for \"%@\" in that folder.", String(describing: mac.name))
             return false
         }
         guard MachineStorageSafety.isSafeDirectory(matchedDir, within: pickedURL),
@@ -977,7 +977,7 @@ final class Machines: ObservableObject {
               let manifest = try? JSONDecoder().decode(MachineFile.self, from: manifestData),
               manifest.hasValidRAM, manifest.ecid == mac.ecid else {
             ExternalDriveRegistry.shared.releaseScopeIfUnused(for: pickedURL, keepURL: ExternalInstallStorage.shared.folderURL)
-            lastError = "That folder is not a complete installation of \"\(mac.name)\" or has an invalid RAM configuration; not reattached."
+            lastError = L10n.format("That folder is not a complete installation of \"%@\" or has an invalid RAM configuration; not reattached.", String(describing: mac.name))
             return false
         }
         let bookmarkTarget = pickedURL
@@ -1058,7 +1058,7 @@ final class Machines: ObservableObject {
             let needed = ExternalInstallStorage.shared.supportsSparseFiles ? (mac.bytesUsed + (512 << 20)) : (mac.diskBytes + (512 << 20))
             let free = ExternalInstallStorage.shared.freeBytes
             if free > 0 && free < needed {
-                throw message("Moving \"\(mac.name)\" to \"\(driveName)\" requires about \(ByteText.string(UInt64(needed))) of free space, but only \(ByteText.string(UInt64(free))) is available.")
+                throw message(L10n.format("Moving \"%@\" to \"%@\" requires about %@ of free space, but only %@ is available.", String(describing: mac.name), String(describing: driveName), String(describing: ByteText.string(UInt64(needed))), String(describing: ByteText.string(UInt64(free)))))
             }
             let sourceDir = Self.directory(for: mac.id)
             guard let target = ExternalInstallStorage.shared.currentDriveTarget(),
@@ -1122,17 +1122,17 @@ final class Machines: ObservableObject {
             if fm.fileExists(atPath: targetDir.appendingPathComponent("disk.img").path) {
                 _ = try? Self.safelyDeleteMachineFiles(in: sourceDir, allowRemovingDirectory: true, approvedRoot: Self.root)
             }
-            statusNotice = "Moved \"\(mac.name)\" to external SSD \"\(driveName)\"."
+            statusNotice = L10n.format("Moved \"%@\" to external SSD \"%@\".", String(describing: mac.name), String(describing: driveName))
             HengeLog.log("machines", "moved \(mac.name) to external drive \(driveName)")
             return updated
         } else {
             guard ensureExternalAccess(for: mac) else {
-                throw message("Connect \"\(mac.externalDriveName ?? "External SSD")\" first.")
+                throw message(L10n.format("Connect \"%@\" first.", String(describing: mac.externalDriveName ?? "External SSD")))
             }
             let needed = mac.bytesUsed + (1 << 30)
             let free = ExternalInstallStorage.volumeFreeBytes(at: Self.root)
             if free > 0 && free < needed {
-                throw message("Moving \"\(mac.name)\" back to this \(Device.name) requires about \(ByteText.string(UInt64(needed))) of free space, but only \(ByteText.string(UInt64(free))) is available.")
+                throw message(L10n.format("Moving \"%@\" back to this %@ requires about %@ of free space, but only %@ is available.", String(describing: mac.name), String(describing: Device.name), String(describing: ByteText.string(UInt64(needed))), String(describing: ByteText.string(UInt64(free)))))
             }
             let sourceDir = mac.directory
             guard let sourceRoot = ExternalDriveRegistry.shared.rootFolder(for: mac.id),
@@ -1200,7 +1200,7 @@ final class Machines: ObservableObject {
                 releaseEvenIfMounted: true,
                 keepURL: ExternalInstallStorage.shared.folderURL
             )
-            statusNotice = "Moved \"\(mac.name)\" back to internal storage on this \(Device.name)."
+            statusNotice = L10n.format("Moved \"%@\" back to internal storage on this %@.", String(describing: mac.name), String(describing: Device.name))
             HengeLog.log("machines", "moved \(mac.name) to internal storage on this \(Device.name)")
             return updated
         }
@@ -1459,7 +1459,7 @@ final class Machines: ObservableObject {
             return 0
         }
         lastError = nil
-        statusNotice = "Attached \(attachedCount) portable Mac(s) from \"\(driveName)\" (data stays on the external SSD without using internal storage)."
+        statusNotice = L10n.format("Attached %@ portable Mac(s) from \"%@\" (data stays on the external SSD without using internal storage).", String(describing: attachedCount), String(describing: driveName))
         save()
         objectWillChange.send()
         HengeLog.log("machines", "attached \(attachedCount) portable Mac(s) from \(driveName)")

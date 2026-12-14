@@ -13,6 +13,23 @@ struct SillControlsTests {
 
         // 1. Sill keyboard layout completeness & Linux keycode bounds (xhci linux_to_hid size = 256).
         expect(SillKeyboardLayout.rows.count == 5, "Sill keyboard has 5 main rows")
+        expect(DuoKeyLayout.us.rows == SillKeyboardLayout.rows, "Original US geometry")
+        expect(DuoKeyLayout.us.shortcuts == SillKeyboardLayout.shortcuts, "Original US shortcuts")
+        for layout in DuoKeyLayout.allCases {
+            let keys = layout.rows.flatMap { $0 }
+            expect(layout.rows.count == 5 && keys.count == Set(keys.map(\.code)).count, "Unique physical positions")
+            for shortcut in layout.shortcuts where shortcut.label.hasPrefix("⌘") {
+                let key = keys.first { $0.code == shortcut.codes.last }
+                expect(key?.label.uppercased() == String(shortcut.label.dropFirst()), "Command follows letter")
+            }
+        }
+        func key(_ layout: DuoKeyLayout, _ code: UInt16) -> SillKeySpec? {
+            layout.rows.joined().first { $0.code == code }
+        }
+        expect(key(.abnt2, 39)?.preview(uppercase: true, shifted: false) == "Ç", "ABNT2 cedilla")
+        expect(key(.abnt2, 86)?.shiftedLabel == "|" && key(.abnt2, 89)?.shiftedLabel == "?", "Extra ISO and Brazilian keys")
+        expect(key(.spanish, 39)?.label == "ñ" && key(.german, 21)?.label == "z", "Spanish and German")
+        expect(key(.french, 16)?.label == "a" && key(.french, 3)?.preview(uppercase: true, shifted: true) == "2", "French Shift row")
         let digit = SillKeyboardLayout.rows[0][1]
         expect(digit.preview(uppercase: false, shifted: true) == "!", "Shift preview")
         expect(digit.preview(uppercase: true, shifted: false) == "1", "Caps leaves numbers unchanged")

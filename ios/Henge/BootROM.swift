@@ -19,8 +19,8 @@ enum BootROM {
         case download(String), damaged
         var errorDescription: String? {
             switch self {
-            case .download(let why): return "Could not download Mac Boot ROM from Apple (\(why)). Check your network connection and try again."
-            case .damaged: return "The Boot ROM downloaded from Apple failed verification. Check your network and try again, or update iDream."
+            case .download(let why): return L10n.format("Could not download Mac Boot ROM from Apple (%@). Check your network connection and try again.", String(describing: why))
+            case .damaged: return "The Boot ROM downloaded from Apple failed verification. Check your network and try again, or update DuoDesk."
             }
         }
     }

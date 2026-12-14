@@ -96,7 +96,7 @@ struct SillKeySpec: Identifiable, Equatable {
     }
 
     var isLetter: Bool {
-        label.count == 1 && label.unicodeScalars.first.map { CharacterSet.letters.contains($0) } == true
+        shiftedLabel == nil && label.count == 1 && label.unicodeScalars.first.map { CharacterSet.letters.contains($0) } == true
     }
 
     init(id: String? = nil, _ label: String, shifted: String? = nil, code: UInt16, weight: Double = 1.0, kind: SillKeyKind = .standard) {
@@ -288,5 +288,72 @@ final class SillKeyboardStateMachine {
         }
         pressedKeys.removeAll()
         releaseStickyModifiers()
+    }
+}
+
+/// USB keys describe physical positions. The guest input source interprets them.
+/// Keep the original US model untouched and cache the other four geometries.
+enum DuoKeyLayout: String, CaseIterable {
+    case us, abnt2, spanish, german, french
+    static let storageKey = "duo.keyboard.layout"
+
+    private static let models = Dictionary(uniqueKeysWithValues: allCases.map { layout in
+        let rows = layout.makeRows()
+        let letters = rows.joined().filter(\.isLetter)
+        let shortcuts = SillKeyboardLayout.shortcuts.map { shortcut -> SillShortcutSpec in
+            guard shortcut.label.hasPrefix("⌘"),
+                  let key = letters.first(where: { $0.label == shortcut.label.dropFirst().lowercased() })
+            else { return shortcut }
+            return SillShortcutSpec(id: shortcut.id, label: shortcut.label, codes: [SillLinuxKey.leftCmd, key.code])
+        }
+        return (layout, (rows: rows, shortcuts: shortcuts))
+    })
+
+    var rows: [[SillKeySpec]] { Self.models[self]?.rows ?? SillKeyboardLayout.rows }
+    var shortcuts: [SillShortcutSpec] { Self.models[self]?.shortcuts ?? SillKeyboardLayout.shortcuts }
+
+    private func makeRows() -> [[SillKeySpec]] {
+        var rows = SillKeyboardLayout.rows
+        let legends: [UInt16: String]
+        let space: String
+        switch self {
+        case .us: return rows
+        case .abnt2:
+            space = "Espaço"
+            legends = [41:"'\"", 7:"6¨", 26:"´\u{60}", 27:"[{", 39:"ç", 40:"~^",
+                       43:"]}", 53:";:", 86:"\\|"]
+        case .spanish:
+            space = "Espacio"
+            legends = [41:"ºª", 3:"2\"", 4:"3·", 7:"6&", 8:"7/", 9:"8(", 10:"9)", 11:"0=",
+                       12:"'?", 13:"¡¿", 26:"\u{60}^", 27:"+*", 39:"ñ", 40:"´¨", 43:"ç",
+                       51:",;", 52:".:", 53:"-_", 86:"<>"]
+        case .german:
+            space = "Leertaste"
+            legends = [41:"^°", 3:"2\"", 4:"3§", 7:"6&", 8:"7/", 9:"8(", 10:"9)", 11:"0=",
+                       12:"ß?", 13:"´\u{60}", 21:"z", 26:"ü", 27:"+*", 39:"ö", 40:"ä", 43:"#'",
+                       44:"y", 51:",;", 52:".:", 53:"-_", 86:"<>"]
+        case .french:
+            space = "Espace"
+            legends = [41:"²", 2:"&1", 3:"é2", 4:"\"3", 5:"'4", 6:"(5", 7:"-6", 8:"è7",
+                       9:"_8", 10:"ç9", 11:"à0", 12:")°", 13:"=+", 16:"a", 17:"z", 26:"^¨",
+                       27:"$£", 30:"q", 39:"m", 40:"ù%", 43:"*µ", 44:"w", 50:",?",
+                       51:";.", 52:":/", 53:"!§", 86:"<>"]
+        }
+        // ISO return and left Shift have a neighboring key. ABNT2 also
+        // places International1 immediately before the right Shift key.
+        let extra = rows[1].removeLast()
+        rows[2].insert(extra, at: rows[2].count - 1)
+        rows[3].insert(SillKeySpec("<", code: 86), at: 1)
+        if self == .abnt2 {
+            rows[3].insert(SillKeySpec("/", shifted: "?", code: 89), at: rows[3].count - 1)
+        }
+        return rows.map { row in
+            row.map { key -> SillKeySpec in
+                if key.code == SillLinuxKey.space { return SillKeySpec(space, code: key.code, weight: key.weight) }
+                guard let pair = legends[key.code], let base = pair.first else { return key }
+                return SillKeySpec(String(base), shifted: pair.count == 2 ? String(pair.dropFirst()) : nil,
+                                   code: key.code, weight: key.weight)
+            }
+        }
     }
 }

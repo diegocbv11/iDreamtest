@@ -11,12 +11,12 @@
 # your certificate carries it, and the engine falls back to file-backed guest RAM
 # without it.
 
-name: Build iDream IPA
+name: Build DuoDesk IPA
 
 # Build this performance branch automatically. Keep main manual.
 on:
   push:
-    branches: [performance-120hz, sonoma-218, experimental/duo-layout-260]
+    branches: [performance-120hz, sonoma-218, experimental/duodesk-261]
   workflow_dispatch:
     inputs:
       version:
@@ -34,7 +34,7 @@ env:
 
 jobs:
   keyboard-checks:
-    if: github.ref_name == 'experimental/duo-layout-260'
+    if: github.ref_name == 'experimental/duodesk-261'
     runs-on: macos-26
     timeout-minutes: 12
     steps:
@@ -45,8 +45,10 @@ jobs:
           cc -Ihost tests/test_field_focus.c host/field_focus.c host/share.c -o "$RUNNER_TEMP/field"
           "$RUNNER_TEMP/field"
           make test-sill-controls
+          python3 tests/test_duodesk_catalog.py
+          make test-localization test-localization-ui
           { echo 'import SwiftUI'; echo 'extension View {'; sed -n '/@ViewBuilder func deskGlass/,/^    }/p' ios/Henge/Theme.swift; echo '}'; } > "$RUNNER_TEMP/Glass.swift"
-          xcrun --sdk iphoneos swiftc -emit-object -whole-module-optimization -O -o "$RUNNER_TEMP/DuoKeyboard.o" -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{SessionHUDPolicy,SillTouchEngine,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
+          xcrun --sdk iphoneos swiftc -emit-object -whole-module-optimization -O -o "$RUNNER_TEMP/DuoKeyboard.o" -swift-version 5 -target arm64-apple-ios17.0 -import-objc-header host/field_focus.h ios/Henge/{AppLanguage,SessionHUDPolicy,SillTouchEngine,DuoKeyboard}.swift "$RUNNER_TEMP/Glass.swift"
   build:
     # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
@@ -72,7 +74,9 @@ jobs:
           cc tests/test_presentation_rate.c -o /tmp/test_rate && /tmp/test_rate
           swiftc ios/Henge/SonomaAccount.swift tests/test_sonoma_account.swift -o "$RUNNER_TEMP/sonoma"
           "$RUNNER_TEMP/sonoma"
-          make test-sill-controls test-input-delivery build/test_virtual_mac_memory
+          make test-sill-controls
+          python3 tests/test_duodesk_catalog.py
+          make test-localization test-localization-ui test-input-delivery build/test_virtual_mac_memory
           build/test_virtual_mac_memory
           make build/test_dt_fixup build/bench_sync_pressure
           build/test_dt_fixup

@@ -494,7 +494,7 @@ struct MacKeyRow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Desk.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
-            .accessibilityLabel("Hide Keyboard")
+            .accessibilityLabel(L10n.text("Hide Keyboard"))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)

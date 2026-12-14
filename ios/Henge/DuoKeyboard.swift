@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DuoKeyboardOptions: View {
+    @Environment(\.locale) private var interfaceLocale
     @AppStorage(DuoKeyboardMode.key) private var mode = DuoKeyboardMode.off
 
     private func selection(_ item: DuoKeyboardMode) -> Binding<Bool> {
@@ -8,12 +9,13 @@ struct DuoKeyboardOptions: View {
     }
 
     var body: some View {
-        Toggle("Botão flutuante do teclado", isOn: selection(.floating))
-        Toggle("Abrir teclado ao tocar em campos", isOn: selection(.fields))
+        let _ = interfaceLocale
+        Toggle(L10n.text("Floating keyboard button"), isOn: selection(.floating))
+        Toggle(L10n.text("Open keyboard when tapping text fields"), isOn: selection(.fields))
             .disabled(mode == .floating)
         Text(mode == .floating
-             ? "O Mac inicia com toque direto. Toque com quatro dedos para mudar para o mouse. Arraste o botão para movê-lo. Toque no X para fechar o teclado. Com o Duo fechado, use a barra de atalhos. No modo mesa, use o teclado integrado."
-             : "Para detectar campos, instale o DuoFocus no Mac virtual em Detalhes › Teclado. Use quatro dedos para mostrar a barra. Os dois atalhos ficam suspensos no modo mesa.")
+             ? L10n.text("The Mac starts in Direct Touch mode. Tap with four fingers to switch to the mouse. Drag the button to move it. Tap X to hide the keyboard. When folded, use the shortcut bar. In desk mode, use the built-in keyboard.")
+             : L10n.text("To detect text fields, install DuoFocus on the virtual Mac under Details › Keyboard. Tap with four fingers to show the toolbar. Both shortcuts are suspended in desk mode."))
             .font(.footnote).foregroundStyle(.secondary)
     }
 }
@@ -36,19 +38,21 @@ enum DuoField {
 }
 
 struct DuoFocusSetup: View {
+    @Environment(\.locale) private var interfaceLocale
     @State private var copied = false
     @State private var connected = false
 
     var body: some View {
-        Section("Teclado") {
-            LabeledContent("DuoFocus", value: connected ? "Conectado" : "Aguardando o Mac e a autorização")
-            Text("Se o DuoFocus já estiver aberto, saia pelo ícone do teclado no Mac. Execute o comando abaixo no Terminal do Mac virtual para instalar ou atualizar o auxiliar e iniciar junto com a sessão. Autorize a Acessibilidade e confirme os Itens de Início se solicitado. Para desativar, use o menu do DuoFocus.")
+        let _ = interfaceLocale
+        Section(L10n.text("Keyboard")) {
+            LabeledContent("DuoFocus", value: connected ? L10n.text("Connected") : L10n.text("Waiting for the Mac and permission"))
+            Text(L10n.text("If DuoFocus is running, quit it from the keyboard icon on the Mac. Run the command below in Terminal on the virtual Mac to install or update the helper and launch it at login. Allow Accessibility access and confirm Login Items if prompted. To disable it, use the DuoFocus menu."))
             Text(DuoField.install).font(.footnote.monospaced()).textSelection(.enabled)
-            Button(copied ? "Comando copiado" : "Copiar comando") {
+            Button(copied ? L10n.text("Command copied") : L10n.text("Copy command")) {
                 UIPasteboard.general.string = DuoField.install
                 copied = true
             }
-            Text("Use Colar na barra do iDream. O auxiliar verifica se o campo tocado tem foco, sem ler seu conteúdo. Requer sessão iniciada e um campo editável acessível. Não funciona no login ou na tela bloqueada.")
+            Text(L10n.text("Use Paste on the DuoDesk toolbar. The helper checks whether the tapped field has focus without reading its contents. Requires a signed-in session and an accessible, editable field. Unavailable at login or on the lock screen."))
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .task {
@@ -61,6 +65,7 @@ struct DuoFocusSetup: View {
 }
 
 struct DuoKeyboardButton: View {
+    @Environment(\.locale) private var interfaceLocale
     let area: CGRect
     let screen: CGRect
     let opened: Bool
@@ -72,6 +77,7 @@ struct DuoKeyboardButton: View {
     @GestureState private var drag: CGSize? = nil
 
     var body: some View {
+        let _ = interfaceLocale
         let bounds = DuoButtonBounds(area: area, screen: screen)
         let origin = bounds.point(x: savedX, y: savedY)
         let location = bounds.moved(origin, by: drag ?? .zero)
@@ -99,8 +105,8 @@ struct DuoKeyboardButton: View {
             .frame(width: 48, height: 48)
             .contentShape(Circle())
             .gesture(move.exclusively(before: tap))
-            .accessibilityLabel(opened ? "Fechar teclado" : "Abrir teclado")
-            .accessibilityHint("Arraste para reposicionar")
+            .accessibilityLabel(opened ? L10n.text("Close keyboard") : L10n.text("Open keyboard"))
+            .accessibilityHint(L10n.text("Drag to reposition"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { toggle() }
             .position(location)

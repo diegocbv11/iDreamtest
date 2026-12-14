@@ -41,7 +41,7 @@ struct MacApp: Identifiable, Hashable {
         switch UInt32(kind) {
         case HENGE_TL_PROGRAM.rawValue:
             return ("Run Without macOS (Experimental)",
-                    "Headless command-line tool: iDream can load and run it directly without booting a virtual machine.")
+                    "Headless command-line tool: DuoDesk can load and run it directly without booting a virtual machine.")
         case HENGE_TL_SWIFTUI.rawValue:
             return ("Not Yet Supported: SwiftUI App",
                     "Standalone execution for the SwiftUI components used by this app is not yet complete. Open it inside a virtual Mac instead.")
@@ -50,7 +50,7 @@ struct MacApp: Identifiable, Hashable {
                     "Standalone window translation is still in development. Open it inside a virtual Mac instead.")
         case HENGE_TL_APPKIT.rawValue:
             return ("Experimental: AppKit Windowed App",
-                    "iDream emulates AppKit to render windows, primarily tested with Chromium / Electron / CEF browsers and tools; other apps may exit early.")
+                    "DuoDesk emulates AppKit to render windows, primarily tested with Chromium / Electron / CEF browsers and tools; other apps may exit early.")
         default:
             return ("Intel (x86_64) Only",
                     "Missing native Apple Silicon (arm64) code. Run it inside a virtual Mac using Rosetta.")
@@ -155,7 +155,7 @@ struct MacAppsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    Text(L10n.text("Run select Mac programs without booting a virtual Mac using iDream's built-in translation layer. Headless command-line tools are supported; windowed apps are experimental."))
+                    Text(L10n.text("Run select Mac programs without booting a virtual Mac using DuoDesk's built-in translation layer. Headless command-line tools are supported; windowed apps are experimental."))
                         .font(.system(size: 14)).foregroundStyle(Desk.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4).padding(.bottom, 12)
@@ -260,7 +260,7 @@ struct MacAppRunView: View {
                 if app.canRun {
                     Button(running ? L10n.text("Running…") : L10n.text("Run")) { run() }
                         .buttonStyle(DeskButtonStyle()).disabled(running || (result == nil && henge_tl_ran_program() != 0)).padding(.top, 16)
-                    Text(L10n.text("Only one standalone program can run per iDream launch. Force-quit and reopen iDream before running another program or booting a virtual Mac."))
+                    Text(L10n.text("Only one standalone program can run per DuoDesk launch. Force-quit and reopen DuoDesk before running another program or booting a virtual Mac."))
                         .font(.system(size: 13)).foregroundStyle(Desk.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                     if result != nil || !output.isEmpty {
                         DeskHeading(L10n.text("Output"))
@@ -276,7 +276,7 @@ struct MacAppRunView: View {
                 if app.canOpenWindowed {
                     Button(L10n.text("Open Window (Experimental)")) { showScreen = true }
                         .buttonStyle(DeskButtonStyle()).disabled(henge_tl_ran_program() != 0).padding(.top, 16)
-                    Text(L10n.text("Only one app can run per iDream launch. Tap to left-click, scroll with one finger, drag with two fingers, and long-press to right-click; use the keyboard button to type. Swipe up to force-quit iDream when finished."))
+                    Text(L10n.text("Only one app can run per DuoDesk launch. Tap to left-click, scroll with one finger, drag with two fingers, and long-press to right-click; use the keyboard button to type. Swipe up to force-quit DuoDesk when finished."))
                         .font(.system(size: 13)).foregroundStyle(Desk.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                 }
                 Button(L10n.text("Delete"), role: .destructive) { confirmDelete = true }.padding(.top, 24)

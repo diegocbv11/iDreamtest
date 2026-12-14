@@ -328,7 +328,7 @@ struct SessionView: View {
                             .zIndex(10)
                     }
                     if !docked && pointerRefused && !showRevealHint {
-                        Label(L10n.text("Set iDream to full screen to pass trackpad or mouse input to the virtual Mac"), systemImage: "cursorarrow.rays")
+                        Label(L10n.text("Set DuoDesk to full screen to pass trackpad or mouse input to the virtual Mac"), systemImage: "cursorarrow.rays")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 18).padding(.vertical, 12)
@@ -668,7 +668,7 @@ struct SessionView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Ajustar rolagem")
+                .accessibilityLabel(L10n.text("Adjust scrolling"))
                 .popover(isPresented: $showScrollOptions) {
                     TouchScrollControls()
                         .padding()
@@ -1003,32 +1003,32 @@ struct SessionView: View {
     }
 
     private var accountSection: some View {
-        Section("Conta Apple e iCloud") {
-            Button("Renovar rede do Mac") { renewingNetwork = true }
-                .confirmationDialog("Interromper as conexões do Mac por alguns segundos?", isPresented: $renewingNetwork) {
-                    Button("Renovar conexão") {
+        Section(L10n.text("Apple Account and iCloud")) {
+            Button(L10n.text("Renew Mac network connection")) { renewingNetwork = true }
+                .confirmationDialog(L10n.text("Interrupt Mac connections for a few seconds?"), isPresented: $renewingNetwork) {
+                    Button(L10n.text("Renew connection")) {
                         networkNotice = henge_vm_renew_network() == 1
-                            ? "Renovação solicitada. Aguarde a rede voltar e tente entrar nos Ajustes do Sistema."
-                            : "O Mac está indisponível. Tente novamente quando o sistema estiver ativo."
+                            ? L10n.text("Renewal requested. Wait for the network to reconnect and try signing in through System Settings.")
+                            : L10n.text("The Mac is unavailable. Try again when the system is running.")
                     }
                 }
             if !networkNotice.isEmpty {
                 Text(networkNotice).font(.footnote).foregroundStyle(.secondary)
             }
-            Button("Digitar teste de hora e HTTPS") { prepareCheck(.connection) }
-            Button("Digitar filtro de erros dos últimos 3 minutos") { prepareCheck(.errors) }
-            Text("Feche os Ajustes do Sistema. Abra uma linha vazia no Terminal do Mac com o teclado americano. Aguarde o comando terminar de aparecer e confira antes de pressionar Return.")
+            Button(L10n.text("Type time and HTTPS check")) { prepareCheck(.connection) }
+            Button(L10n.text("Type error filter for the last 3 minutes")) { prepareCheck(.errors) }
+            Text(L10n.text("Close System Settings. Open an empty line in Terminal on the Mac using the US keyboard. Wait for the entire command and review it before pressing Return."))
                 .font(.footnote).foregroundStyle(.secondary)
-            Button("Preparar renovação dos caches de login") { confirmCacheReset = true }
-                .confirmationDialog("Separar caches locais de login?", isPresented: $confirmCacheReset) {
-                    Button("Digitar comando no Terminal") { prepareCheck(.refresh) }
+            Button(L10n.text("Prepare to refresh sign-in caches")) { confirmCacheReset = true }
+                .confirmationDialog(L10n.text("Move local sign-in caches aside?"), isPresented: $confirmCacheReset) {
+                    Button(L10n.text("Type command in Terminal")) { prepareCheck(.refresh) }
                 } message: {
-                    Text("Use apenas se não estiver conectado à Conta Apple. Faça backup do Mac antes. O comando move caches do usuário e pode exigir novo login. Não apaga o Chaves. Reinicie o macOS após a operação.")
+                    Text(L10n.text("Only use this when signed out of your Apple Account. Back up the Mac first. This command moves user caches and may require signing in again. It preserves Keychain. Restart macOS afterwards."))
                 }
-            Button("Digitar comando para restaurar os caches") { prepareCheck(.restore) }
-            Text("O backup fica em ~/Library/Caches, na pasta oculta .iDream-27.2-Backup ou .iDream-Sonoma-Backup, até a restauração ou limpeza pelo sistema. A renovação não garante que a Apple aceite a máquina virtual.")
+            Button(L10n.text("Type command to restore caches")) { prepareCheck(.restore) }
+            Text(L10n.text("The backup stays in ~/Library/Caches in the hidden .iDream-27.2-Backup or .iDream-Sonoma-Backup folder until restored or cleaned up by the system. Refreshing does not guarantee Apple will accept the virtual machine."))
                 .font(.footnote).foregroundStyle(.secondary)
-            Text("O teste de HTTPS consulta páginas públicas da Apple. Uma resposta HTTPS não confirma o login. O filtro exibe apenas códigos disponíveis no Terminal. Nenhum teste solicita senha ou altera a conta.")
+            Text(L10n.text("The HTTPS test checks public Apple pages. An HTTPS response does not confirm sign-in. The filter only displays available codes in Terminal. Neither test asks for your password or changes your account."))
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -1037,7 +1037,7 @@ struct SessionView: View {
         NavigationStack {
             List {
                 if !Device.isPad {
-                    Section("Rolagem por toque") { TouchScrollControls() }
+                    Section(L10n.text("Touch scrolling")) { TouchScrollControls() }
                     if keyboardMode == .fields && !docked { DuoFocusSetup() }
                 }
                 Section(phase) {
@@ -1143,9 +1143,9 @@ struct SessionView: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(copiedTerminalTag == "appleid" ? "Comando de renovação copiado" : "Copiar renovação dos caches da Conta Apple")
+                                Text(copiedTerminalTag == "appleid" ? L10n.text("Refresh command copied") : L10n.text("Copy Apple Account cache refresh command"))
                                     .font(.system(size: 15, weight: .medium))
-                                Text("Somente no Sonoma e no 27.2. Use desconectado da conta. O comando preserva um backup dos caches locais.")
+                                Text(L10n.text("Only on Sonoma and 27.2. Sign out first. The command keeps a backup of local caches."))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1167,7 +1167,7 @@ struct SessionView: View {
                         }
                     }
                     Text(helperRunning
-                         ? L10n.text("Place files in \"Files › iDream › Shared\" to access them in your Mac home directory's \"iDream\" folder. Plain text copied on Mac syncs automatically; tap the Paste button on the toolbar to send iPad clipboard text to Mac.")
+                         ? L10n.text("Place files in \"Files › DuoDesk › Shared\" to access them in your Mac home directory's \"iDream\" folder. Plain text copied on Mac syncs automatically; tap the Paste button on the toolbar to send iPad clipboard text to Mac.")
                          : L10n.text("One-time setup per Mac: open Terminal inside macOS, tap the button above, and press Return (allow Local Network permission if prompted; ensure Mac keyboard input is set to English)."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }

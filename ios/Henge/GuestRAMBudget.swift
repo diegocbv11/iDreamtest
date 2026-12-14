@@ -46,7 +46,7 @@ struct GuestRAMBudget {
         }
         if ramMB >= physicalRAMMB {
             return Notice(
-                text: L10n.text("All or more than physical RAM is allocated. iPadOS, iDream, and the GPU still need memory, which may cause out-of-memory crashes, app termination, or unsaved data loss; this configuration can still boot."),
+                text: L10n.text("All or more than physical RAM is allocated. iPadOS, DuoDesk, and the GPU still need memory, which may cause out-of-memory crashes, app termination, or unsaved data loss; this configuration can still boot."),
                 isHighRisk: true
             )
         }
@@ -54,7 +54,7 @@ struct GuestRAMBudget {
         // This threshold informs the warning, not allocation or boot eligibility.
         if remaining < hostReserveMB {
             return Notice(
-                text: L10n.format("About %@ of physical RAM remains, which must still cover iPadOS, JIT, iDream, and the GPU. Heavy workloads may exhaust memory; this configuration can still boot.", String(describing: Self.text(remaining))),
+                text: L10n.format("About %@ of physical RAM remains, which must still cover iPadOS, JIT, DuoDesk, and the GPU. Heavy workloads may exhaust memory; this configuration can still boot.", String(describing: Self.text(remaining))),
                 isHighRisk: true
             )
         }

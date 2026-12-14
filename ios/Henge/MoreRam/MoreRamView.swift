@@ -110,12 +110,12 @@ struct MoreRamView: View {
                     .foregroundStyle(canNoFootprint ? .green : .secondary)
             }
         } header: {
-            Text(L10n.text("iDream Memory Unlock Status"))
+            Text(L10n.text("DuoDesk Memory Unlock Status"))
         } footer: {
             if Entitlements.increasedMemory {
-                Text(L10n.text("This build of iDream already has Apple's increased memory entitlement—no extra setup needed. Once JIT attaches on boot, guest RAM allocates up to maximum available memory via No Footprint."))
+                Text(L10n.text("This build of DuoDesk already has Apple's increased memory entitlement—no extra setup needed. Once JIT attaches on boot, guest RAM allocates up to maximum available memory via No Footprint."))
             } else {
-                Text(L10n.text("Sign in with your Apple ID below (or import a SideStore account JSON), and iDream will automatically locate your Bundle ID and enable Apple's max memory entitlement, re-checking in the background on future launches."))
+                Text(L10n.text("Sign in with your Apple ID below (or import a SideStore account JSON), and DuoDesk will automatically locate your Bundle ID and enable Apple's max memory entitlement, re-checking in the background on future launches."))
             }
         }
     }
@@ -153,7 +153,7 @@ struct MoreRamView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-            Text(L10n.text("Because Apple embeds entitlements in the provisioning profile, open your signing app, tap Refresh on iDream once, and relaunch. The status above will then show Active."))
+            Text(L10n.text("Because Apple embeds entitlements in the provisioning profile, open your signing app, tap Refresh on DuoDesk once, and relaunch. The status above will then show Active."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -165,7 +165,7 @@ struct MoreRamView: View {
         } header: {
             Text(L10n.text("One-Tap Auto-Unlock (Sign In Once)"))
         } footer: {
-            Text(L10n.text("After signing in, iDream automatically finds and unlocks max memory for its App ID without manual selection. Credentials are stored locally in Keychain only."))
+            Text(L10n.text("After signing in, DuoDesk automatically finds and unlocks max memory for its App ID without manual selection. Credentials are stored locally in Keychain only."))
         }
     }
 

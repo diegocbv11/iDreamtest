@@ -35,7 +35,7 @@ private struct LanguageProbe: View {
 
     var body: some View {
         ProbeReport(
-            text: L10n.text("介面語言", language: AppLanguage(rawValue: locale.identifier) ?? .zhHant,
+            text: L10n.text("App language", language: AppLanguage(rawValue: locale.identifier) ?? .en,
                            bundle: bundle),
             identity: identity.id, recorder: recorder
         )
@@ -55,7 +55,7 @@ struct AppLanguagePresentationTests {
         let suite = "com.henge.tests.language-ui.\(UUID().uuidString)"
         let preferences = UserDefaults(suiteName: suite)!
         defer { preferences.removePersistentDomain(forName: suite) }
-        AppLanguage.zhHant.save(to: preferences)
+        AppLanguage.ptBR.save(to: preferences)
 
         let main = Recorder()
         let external = Recorder()
@@ -83,23 +83,23 @@ struct AppLanguagePresentationTests {
             checks += 1
         }
         settle()
-        expect(main.text == "介面語言" && external.text == "介面語言",
-               "Main and external roots start in Chinese")
+        expect(main.text == "Idioma do app" && external.text == "Idioma do app",
+               "Main and external roots start in Brazilian Portuguese")
 
         AppLanguage.en.save(to: preferences)
         settle()
-        let english = L10n.text("介面語言", language: .en, bundle: bundle)
+        let english = L10n.text("App language", language: .en, bundle: bundle)
         expect(main.text == english && external.text == english,
                "Changing preferences refreshes both roots immediately")
 
-        AppLanguage.zhHant.save(to: preferences)
+        AppLanguage.ptBR.save(to: preferences)
         settle()
-        expect(main.text == "介面語言" && external.text == "介面語言",
+        expect(main.text == "Idioma do app" && external.text == "Idioma do app",
                "Both roots can switch back without re-creation")
 
         preferences.set("invalid-language", forKey: AppLanguage.storageKey)
         settle()
-        expect(main.text == "介面語言" && external.text == "介面語言",
+        expect(main.text == "App language" && external.text == "App language",
                "Invalid stored values use the source language")
         expect(main.identities.count == 1 && external.identities.count == 1,
                "State objects retain their identity through all language changes")

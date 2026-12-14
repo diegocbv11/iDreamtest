@@ -420,7 +420,7 @@ struct MacSettingsView: View {
                                 ("iPad Pro 13″ (M5)", [("100%", 2752, 2064), ("60%", 1652, 1238), ("50%", 1376, 1032)]),
                                 ("iPad Pro 11″ (M5)", [("100%", 2420, 1668), ("60%", 1452, 1002), ("50%", 1210, 834)]),
                                 ("iPad mini (A20 Pro)", [("100%", 2316, 1512), ("60%", 1390, 908), ("50%", 1158, 756)]),
-                                ("iPhone Duo (Unfolded)", [("100%", 2670, 1878), ("60%", 1602, 1128), ("50%", 1336, 940)]),
+                                (L10n.text("iPhone Duo (Unfolded)"), [("100%", 2670, 1878), ("60%", 1602, 1128), ("50%", 1336, 940)]),
                                 ("iPhone 18 Pro", [("100%", 2622, 1206), ("60%", 1574, 724), ("50%", 1312, 604)]),
                                 ("iPhone 18 Pro Max", [("100%", 2868, 1320), ("60%", 1720, 792), ("50%", 1434, 660)])
                             ]
@@ -466,7 +466,7 @@ struct MacSettingsView: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(Desk.dim)
                                 HStack(spacing: 8) {
-                                    TextField("Width", text: $customWidthText)
+                                    TextField(L10n.text("Width"), text: $customWidthText)
                                         .keyboardType(.numberPad)
                                         .font(.system(size: 14, design: .monospaced))
                                         .padding(.horizontal, 10)
@@ -475,7 +475,7 @@ struct MacSettingsView: View {
                                     Text("×")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(Desk.dim)
-                                    TextField("Height", text: $customHeightText)
+                                    TextField(L10n.text("Height"), text: $customHeightText)
                                         .keyboardType(.numberPad)
                                         .font(.system(size: 14, design: .monospaced))
                                         .padding(.horizontal, 10)
@@ -611,7 +611,7 @@ struct MacSettingsView: View {
 
                         if let movingName = machines.moving {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(L10n.format("Moving \"%@\"… %@%% (keep iDream open)", String(describing: movingName), String(describing: Int(machines.moved * 100))))
+                                Text(L10n.format("Moving \"%@\"… %@%% (keep DuoDesk open)", String(describing: movingName), String(describing: Int(machines.moved * 100))))
                                     .font(.system(size: 13))
                                     .foregroundStyle(Desk.dim)
                                 DeskBar(fraction: machines.moved)
@@ -780,7 +780,7 @@ struct MacSettingsView: View {
             }
             if let name = machines.exporting {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text(L10n.format("Exporting \"%@\"… Keep iDream open", String(describing: name))).font(.system(size: 15))
+                    Text(L10n.format("Exporting \"%@\"… Keep DuoDesk open", String(describing: name))).font(.system(size: 15))
                     DeskBar(fraction: machines.exported)
                 }
                 .padding(17)
@@ -791,9 +791,9 @@ struct MacSettingsView: View {
             if let folder = machines.lastExport {
                 divider
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.format("Saved to \"Files › On My iPad/iPhone › iDream › Exports › %@\". Deleting the app removes this folder, so move it elsewhere first.", String(describing: folder.lastPathComponent)))
+                    Text(L10n.format("Saved to \"Files › On My iPad/iPhone › DuoDesk › Exports › %@\". Deleting the app removes this folder, so move it elsewhere first.", String(describing: folder.lastPathComponent)))
                         .font(.system(size: 13)).foregroundStyle(Desk.dim)
-                    Button(L10n.text("Move Out of iDream Folder…")) { movingExport = true }
+                    Button(L10n.text("Move Out of DuoDesk Folder…")) { movingExport = true }
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accentLight)
                 }
                 .padding(17)
