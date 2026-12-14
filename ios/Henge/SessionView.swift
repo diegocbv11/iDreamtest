@@ -58,11 +58,13 @@ struct SessionView: View {
     @State private var usingLowerPad = false
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
-    @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
+    @AppStorage("duo.clean") private var cleanScreen = true
+    @AppStorage(DuoKeyboardMode.key) private var keyboardMode = DuoKeyboardMode.off
+    @State private var pendingField: UInt64 = 0
     @AppStorage("duo.cool") private var earlyCooling = false
     @State private var folded = false
     @State private var closed = false
-    @State private var controlsHidden = false
+    @State private var controlsHidden = !Device.isPad && (UserDefaults.standard.object(forKey: "duo.clean") as? Bool ?? true)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -109,7 +111,51 @@ struct SessionView: View {
         )
     }
 
+    private var launcher: DuoKeyboardMode {
+        keyboardMode.available(phone: !Device.isPad, docked: docked, running: state == 1,
+            availableForInput: scenePhase == .active && !pointerNeeded, keyboard: keyboard)
+    }
+
+    private func cancelField() {
+        guard pendingField != 0 else { return }
+        pendingField = 0
+        hv_field_cancel()
+    }
+
+    private func checkField() {
+        guard launcher == .fields else { return }
+        pendingField = DuoField.probe()
+    }
+
+    private func openFromShortcut() {
+        guard launcher != .off else { return }
+        cancelField()
+        // Leave the four-finger HUD alone. Only the keyboard opens.
+        keyboard = .sill
+    }
+
+    private var animateKeyboard: Bool {
+        !reduceMotion && (docked || (!Device.isPad && keyboardMode != .off))
+    }
+
+    @ViewBuilder private func launcherButton(_ layout: Layout) -> some View {
+        if launcher == .floating {
+            let insets = layout.insets
+            let area = CGRect(x: insets.leading, y: insets.top,
+                              width: max(1, layout.full.width - insets.leading - insets.trailing),
+                              height: max(1, layout.full.height - insets.top - insets.bottom))
+            DuoKeyboardButton(area: area, screen: layout.screen) {
+                guard launcher == .floating else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                openFromShortcut()
+            }
+            .transition(reduceMotion ? .identity : .scale(scale: 0.88).combined(with: .opacity))
+            .zIndex(12)
+        }
+    }
+
     private func toggleControlsFromGesture() {
+        cancelField()
         if docked {
             toggleSillKeyboard()
             return
@@ -203,7 +249,8 @@ struct SessionView: View {
                 if state != 2 {
                     Trackpad(
                         acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
-                        onContact: { selectSurface(lower: false) },
+                        onContact: { cancelField(); selectSurface(lower: false) },
+                        onPrimaryTap: launcher == .fields ? checkField : nil,
                         touchMode: touchMode,
                         screenRect: layout.screen.offsetBy(dx: -layout.touch.minX, dy: -layout.touch.minY),
                         pointerSpeed: mouseSpeed,
@@ -222,6 +269,7 @@ struct SessionView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .allowsHitTesting(false)
                     }
+                    launcherButton(layout)
                     if keyboard == .sill {
                         Group {
                             if docked {
@@ -233,7 +281,7 @@ struct SessionView: View {
                                     .frame(width: full.width, height: full.height)
                             }
                         }
-                        .transition(docked && !reduceMotion ? .offset(y: 12).combined(with: .opacity) : .identity)
+                        .transition(animateKeyboard ? .offset(y: 12).combined(with: .opacity) : .identity)
                         .zIndex(15)
                     }
                     if docked {
@@ -300,7 +348,7 @@ struct SessionView: View {
             }
             .frame(width: full.width, height: full.height)
             .ignoresSafeArea()
-            .animation(docked && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: keyboard)
+            .animation(animateKeyboard ? .easeOut(duration: 0.16) : nil, value: keyboard)
             .animation(.easeInOut(duration: 0.24), value: zoomed)
             .animation(.easeInOut(duration: 0.22), value: controlsHidden)
             .animation(.easeInOut(duration: 0.25), value: showRevealHint)
@@ -310,6 +358,12 @@ struct SessionView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .GCMouseDidConnect)) { _ in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { pointerRefused = PointerLock.refused }
+            }
+            .onChange(of: launcher) { _ in cancelField() }
+            .onReceive(NotificationCenter.default.publisher(for: DuoField.confirmed)) { notice in
+                guard launcher == .fields, pendingField != 0,
+                      let id = notice.object as? NSNumber, id.uint64Value == pendingField else { return }
+                openFromShortcut()
             }
             .onReceive(NotificationCenter.default.publisher(for: Trackpad.revealTap)) { _ in
                 toggleControlsFromGesture()
@@ -389,6 +443,7 @@ struct SessionView: View {
             VolumeClicks.shared.start()
         }
         .onDisappear {
+            cancelField()
             UIApplication.shared.isIdleTimerDisabled = false
             zoomFollowing?.cancel()
             StickyKeys.shared.releaseAll()
@@ -632,6 +687,8 @@ struct SessionView: View {
             ZStack {
                 Trackpad(
                     acceptsInput: state == 1 && scenePhase == .active && !pointerNeeded,
+                    onContact: cancelField,
+                    onPrimaryTap: launcher == .fields ? checkField : nil,
                     touchMode: touchMode,
                     pointerSpeed: mouseSpeed,
                     scrollSpeed: scrollSpeed,
@@ -655,7 +712,7 @@ struct SessionView: View {
             }
             Rectangle().fill(Desk.hairline).frame(height: 0.5)
             HStack(spacing: 0) {
-                MouseButton(title: L10n.text("Left Click"), button: 0)
+                MouseButton(title: L10n.text("Left Click"), button: 0, onPrimaryTap: launcher == .fields ? checkField : nil)
                 Rectangle().fill(Desk.hairline).frame(width: 0.5)
                 MouseButton(title: L10n.text("Right Click"), button: 1)
             }
@@ -940,6 +997,7 @@ struct SessionView: View {
             List {
                 if !Device.isPad {
                     Section("Rolagem por toque") { TouchScrollControls() }
+                    if keyboardMode == .fields && !docked { DuoFocusSetup() }
                 }
                 Section(phase) {
                     let ramText = bootRAM % 1024 == 0
@@ -1143,7 +1201,8 @@ struct SessionView: View {
         networkNotice = ""
         renewingNetwork = false
         zoomed = false
-        controlsHidden = false
+        controlsHidden = !Device.isPad && cleanScreen
+        cancelField()
         keyboard = docked ? .sill : .none
         sillKeyboard.releaseAll()
         showRevealHint = false

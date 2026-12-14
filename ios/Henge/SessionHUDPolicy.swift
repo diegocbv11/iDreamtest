@@ -131,3 +131,48 @@ enum SessionHUDPolicy {
         return controlsHidden
     }
 }
+
+/// Persist one selection so two launchers can never compete for the same tap.
+enum DuoKeyboardMode: String, CaseIterable {
+    static let key = "duo.keyboardMode"
+    case off, fields, floating
+
+    func available(phone: Bool, docked: Bool, running: Bool, availableForInput: Bool,
+                   keyboard: SessionHUDPolicy.KeyboardPresentation) -> DuoKeyboardMode {
+        phone && !docked && running && availableForInput && keyboard == .none ? self : .off
+    }
+}
+
+/// Save relative coordinates only on drop, so folding, rotating and zooming
+/// cannot leave the launcher out of reach. The default follows the visible Dock.
+struct DuoButtonBounds {
+    let limits: CGRect
+    let home: CGPoint
+
+    init(area: CGRect, screen: CGRect) {
+        let dx = min(area.width / 2, 31)
+        let dy = min(area.height / 2, 31)
+        let box = CGRect(x: area.minX + dx, y: area.minY + dy, width: max(0, area.width - 2*dx),
+                         height: max(0, area.height - 2*dy))
+        limits = box
+        let visible = screen.intersection(area)
+        let frame = visible.isEmpty ? area : visible
+        home = CGPoint(x: max(box.minX, min(box.maxX, frame.maxX - 33)),
+                       y: max(box.minY, min(box.maxY, frame.maxY - max(28, frame.height * 0.05))))
+    }
+
+    func point(x: Double, y: Double) -> CGPoint {
+        guard (0...1).contains(x), (0...1).contains(y) else { return home }
+        return CGPoint(x: limits.minX + limits.width * x, y: limits.minY + limits.height * y)
+    }
+
+    func moved(_ origin: CGPoint, by delta: CGSize) -> CGPoint {
+        CGPoint(x: max(limits.minX, min(limits.maxX, origin.x + delta.width)),
+                y: max(limits.minY, min(limits.maxY, origin.y + delta.height)))
+    }
+
+    func unit(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: (point.x - limits.minX) / max(1, limits.width),
+                y: (point.y - limits.minY) / max(1, limits.height))
+    }
+}

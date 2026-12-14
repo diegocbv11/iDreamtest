@@ -14,6 +14,7 @@ struct Trackpad: UIViewRepresentable {
     var acceptsInput = true
     var notebookReference: CGSize? = nil
     var onContact: (() -> Void)? = nil
+    var onPrimaryTap: (() -> Void)? = nil
     var touchMode: TrackpadTouchMode = .trackpad
     var screenRect: CGRect = .zero
     var pointerSpeed: Double = 1.0
@@ -41,6 +42,7 @@ struct Trackpad: UIViewRepresentable {
             view.notebookReference = notebookReference
         }
         view.onContact = onContact
+        view.onPrimaryTap = onPrimaryTap
         view.screenRect = screenRect
         view.pointerSpeed = pointerSpeed
         view.scrollSpeed = scrollSpeed
@@ -119,6 +121,7 @@ struct Trackpad: UIViewRepresentable {
 
         var notebookReference: CGSize? = nil
         var onContact: (() -> Void)?
+        var onPrimaryTap: (() -> Void)?
         private var tapsClick: Bool { notebookReference != nil || VolumeClicks.inputMode == .touchscreen }
 
         override init(frame: CGRect) {
@@ -300,6 +303,7 @@ struct Trackpad: UIViewRepresentable {
             if result.cancelHoldTimer { cancelHold() }
             if result.cancelFourFingerHoldTimer { cancelFourFingerHold() }
             execute(result.actions)
+            if let onPrimaryTap, SillTouchAction.isPrimaryTap(result.actions) { onPrimaryTap() }
             runGlideIfNeeded()
         }
 
@@ -438,6 +442,7 @@ struct Trackpad: UIViewRepresentable {
 struct MouseButton: View {
     let title: String
     let button: Int32
+    var onPrimaryTap: (() -> Void)? = nil
     @State private var down = false
 
     var body: some View {
@@ -462,6 +467,7 @@ struct MouseButton: View {
                         down = false
                         henge_vm_mouse_button(button, 0)
                         StickyKeys.shared.releaseAll()
+                        if button == 0 { onPrimaryTap?() }
                     }
             )
             .accessibilityLabel(title)

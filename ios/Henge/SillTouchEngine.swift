@@ -30,6 +30,18 @@ enum SillTouchAction: Equatable {
     case toggleHud
     case releaseStickyKeys
 
+    // Look only at the completed gesture. An isolated button-up (drag),
+    // secondary click, scroll, cancellation or HUD gesture cannot request focus.
+    static func isPrimaryTap(_ actions: [Self]) -> Bool {
+        zip(actions, actions.dropFirst()).contains { pair in
+            switch pair {
+            case (.mouseButton(0, true), .mouseButton(0, false)): return true
+            case let (.absolutePointer(x, y, 1), .absolutePointer(u, v, 0)): return x == u && y == v
+            default: return false
+            }
+        }
+    }
+
     // Only batch complete samples. A single moving finger (e.g. a pinch)
     // still goes through the normal single-contact path and frame commit.
     static func matchedPair(in actions: [Self], at i: Int) ->

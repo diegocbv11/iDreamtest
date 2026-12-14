@@ -809,6 +809,49 @@ struct SillControlsTests {
         expect(twoTapDirect.actions.contains(.absolutePointer(x: 16384, y: 16384, buttons: 2)) && twoTapDirect.actions.contains(.absolutePointer(x: 16384, y: 16384, buttons: 0)),
                "2-finger tap in direct mode right-clicks at midpoint")
 
+        for mode in DuoKeyboardMode.allCases {
+            for phone in [true, false] {
+                for desk in [true, false] {
+                    for running in [true, false] {
+                        for active in [true, false] {
+                            for visible in [SessionHUDPolicy.KeyboardPresentation.none, .sill, .systemIME] {
+                                let result = mode.available(phone: phone, docked: desk, running: running,
+                                                            availableForInput: active, keyboard: visible)
+                                let eligible = phone && !desk && running && active && visible == .none
+                                expect(result == (eligible ? mode : .off), "Launcher eligibility")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        expect(SillTouchAction.isPrimaryTap([.mouseButton(button: 0, down: true),
+                                             .mouseButton(button: 0, down: false), .hapticLight]), "Trackpad tap")
+        expect(SillTouchAction.isPrimaryTap([.absolutePointer(x: 12, y: 0, buttons: 1),
+                                             .absolutePointer(x: 12, y: 0, buttons: 0)]), "Direct tap at edge")
+        expect(!SillTouchAction.isPrimaryTap([.mouseButton(button: 1, down: true),
+                                              .mouseButton(button: 1, down: false)]), "Secondary click")
+        expect(!SillTouchAction.isPrimaryTap([.absolutePointer(x: 12, y: 3, buttons: 2),
+                                              .absolutePointer(x: 12, y: 3, buttons: 0)]), "Long press")
+        expect(!SillTouchAction.isPrimaryTap([.mouseButton(button: 0, down: false), .releaseStickyKeys]), "Drag")
+        expect(!SillTouchAction.isPrimaryTap([.toggleHud, .hidTouchFrame(tsMs: 200), .absoluteCancel]), "No false open")
+        for size in [CGSize(width: 920, height: 640), CGSize(width: 375, height: 830), CGSize(width: 844, height: 390)] {
+            let area = CGRect(origin: .zero, size: size).insetBy(dx: 14, dy: 20)
+            let dock = CGRect(x: 8, y: 18, width: size.width - 16, height: min(size.width * 0.6875, area.height))
+            let bounds = DuoButtonBounds(area: area, screen: dock)
+            expect(bounds.home.x > dock.midX && bounds.home.y > dock.midY, "Default sits near Dock")
+            expect(bounds.point(x: -1, y: -1) == bounds.home, "Unset position")
+            for x in [-3000.0, 0, 3000] {
+                for y in [-3000.0, 0, 3000] {
+                    let end = bounds.moved(bounds.home, by: CGSize(width: x, height: y))
+                    let saved = bounds.unit(end)
+                    let restored = bounds.point(x: saved.x, y: saved.y)
+                    expect(hypot(end.x - restored.x, end.y - restored.y) < 0.001, "Remember launcher position")
+                    expect(area.insetBy(dx: 24, dy: 24).contains(restored), "Hit target within safe area")
+                }
+            }
+        }
+
         // 5. SessionHUDPolicy hide, reveal, and 4-finger toggle rules.
         var hidden = false
         var kb: SessionHUDPolicy.KeyboardPresentation = .sill

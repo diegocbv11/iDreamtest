@@ -26,7 +26,7 @@ struct SettingsView: View {
     @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
     @AppStorage("duo.table") private var tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
-    @AppStorage("duo.clean") private var cleanScreen = Device.marketingName == "iPhone Duo"
+    @AppStorage("duo.clean") private var cleanScreen = true
     @AppStorage(EngineTuning.lock120Key) private var lock120 = false
     private var locked120: Bool { lock120 && Device.maxDisplayRefreshHz >= 120 }
     @AppStorage("duo.keyPreview") private var keyPreview = false
@@ -189,6 +189,7 @@ struct SettingsView: View {
                         Text("O ajuste novo preserva os quatro cantos sem esticar o macOS. No modo mesa, toque com quatro dedos para alternar entre o teclado e os controles.")
                             .font(.footnote).foregroundStyle(.secondary)
                         TouchScrollControls()
+                        DuoKeyboardOptions()
                         Toggle("Prévia das teclas", isOn: $keyPreview)
                         Text("Mostra brevemente cada caractere acima da tecla, inclusive ao digitar senhas no Mac.")
                             .font(.footnote).foregroundStyle(.secondary)
