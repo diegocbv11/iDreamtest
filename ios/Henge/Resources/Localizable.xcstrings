@@ -15334,6 +15334,40 @@
           }
         }
       }
+    },
+    "Manual desk mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual desk mode"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo mesa manual"
+          }
+        }
+      }
+    },
+    "Use the manual switch in Settings or Details. Tap with four fingers to show the toolbar.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the manual switch in Settings or Details. Tap with four fingers to show the toolbar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative o modo mesa em Ajustes ou Detalhes. Toque com quatro dedos para mostrar a barra."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

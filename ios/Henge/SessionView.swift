@@ -57,13 +57,13 @@ struct SessionView: View {
     @State private var priorKeyboard: SessionHUDPolicy.KeyboardPresentation = .none
     @State private var priorZoom = false
     @State private var usingLowerPad = false
-    @AppStorage("duo.table") private var tableMode = true
+    private let tableMode = true
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = true
     @AppStorage(DuoKeyboardMode.key) private var keyboardMode = DuoKeyboardMode.off
     @State private var pendingField: UInt64 = 0
     @AppStorage("duo.cool") private var earlyCooling = false
-    @State private var folded = false
+    @AppStorage("duo.tableManual") private var folded = false
     @State private var closed = false
     @State private var controlsHidden = !Device.isPad && (UserDefaults.standard.object(forKey: "duo.clean") as? Bool ?? true)
 
@@ -397,11 +397,6 @@ struct SessionView: View {
             .onReceive(NotificationCenter.default.publisher(for: Trackpad.revealTap)) { _ in
                 toggleControlsFromGesture()
             }
-            .background {
-                if #available(iOS 27.1, *), !Device.isPad {
-                    HingeMonitor(folded: $folded, closed: $closed)
-                }
-            }
             .onChange(of: docked) { active in
                 showScrollOptions = false
                 sillKeyboard.releaseAll()
@@ -465,6 +460,7 @@ struct SessionView: View {
         .onChange(of: sharpCursor) { _ in applyCursor() }
         .onChange(of: touchMode) { _ in cancelField(); applyCursor() }
         .onAppear {
+            if docked && state != 2 { keyboard = .sill }
             UIApplication.shared.isIdleTimerDisabled = true
             if !Device.isPad && cleanScreen { controlsHidden = true }
             applyCursor()
@@ -1037,6 +1033,7 @@ struct SessionView: View {
         NavigationStack {
             List {
                 if !Device.isPad {
+                    if !Device.isPad { Toggle(L10n.text("Manual desk mode"), isOn: $folded) }
                     Section(L10n.text("Touch scrolling")) { TouchScrollControls() }
                     if keyboardMode == .fields && !docked { DuoFocusSetup() }
                 }
@@ -1465,25 +1462,4 @@ struct SessionView: View {
         MacPreview.saveNow(for: currentMac)
         InstantResume.forceStop(currentMac)
     }
-}
-
-@available(iOS 27.1, *)
-private struct HingeMonitor: UIViewRepresentable {
-    @Binding var folded: Bool
-    @Binding var closed: Bool
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.addInteraction(UIHingeInteraction { _, update in
-            let partial = update.hinge?.status == .partiallyOpen
-            let shut = update.hinge?.status == .closed
-            DispatchQueue.main.async {
-                if folded != partial { folded = partial }
-                if closed != shut { closed = shut }
-            }
-        })
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {}
 }

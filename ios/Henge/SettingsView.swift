@@ -26,7 +26,7 @@ struct TouchScrollControls: View {
 
 struct SettingsView: View {
     @AppStorage(SessionHUDPolicy.openFitKey) private var fullDesktop = true
-    @AppStorage("duo.table") private var tableMode = true
+    @AppStorage("duo.tableManual") private var manualFolded = false
     @AppStorage("duo.compact") private var compactPad = false
     @AppStorage("duo.clean") private var cleanScreen = true
     @AppStorage(EngineTuning.lock120Key) private var lock120 = false
@@ -181,9 +181,7 @@ struct SettingsView: View {
                 }
                 if !Device.isPad {
                     Section(L10n.text("iPhone Duo · Experimental")) {
-                        if #available(iOS 27.1, *) {
-                            Toggle(L10n.text("Desk mode when folded"), isOn: $tableMode)
-                        }
+                        Toggle(L10n.text("Manual desk mode"), isOn: $manualFolded)
                         Picker(L10n.text("Unfolded display"), selection: $fullDesktop) {
                             Text(L10n.text("Full screen with visible corners")).tag(true)
                             Text(L10n.text("Original")).tag(false)
@@ -197,7 +195,7 @@ struct SettingsView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                         Toggle(L10n.text("Compact trackpad on narrow screens"), isOn: $compactPad)
                         Toggle(L10n.text("Start with toolbar hidden"), isOn: $cleanScreen)
-                        Text(L10n.text("Desk mode requires a compatible hinge. Tap with four fingers to show the toolbar."))
+                        Text(L10n.text("Use the manual switch in Settings or Details. Tap with four fingers to show the toolbar."))
                             .font(.footnote).foregroundStyle(.secondary)
                         Toggle(L10n.text("Lock at 120 Hz"), isOn: $lock120)
                             .disabled(Device.maxDisplayRefreshHz < 120)
