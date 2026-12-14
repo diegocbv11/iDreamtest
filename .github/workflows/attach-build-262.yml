@@ -1,0 +1,29 @@
+name: Attach the preserved Build 262 IPA
+on:
+  push:
+    branches: [archive-262]
+    paths: [.github/workflows/attach-build-262.yml]
+permissions:
+  contents: write
+jobs:
+  attach:
+    if: github.repository == 'diegocbv11/iDreamtest' && github.ref == 'refs/heads/archive-262'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the original build and attach it only to its matching draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: diegocbv11/iDreamtest
+        run: |
+          set -euo pipefail
+          tag=v0.0.3-build262
+          rev=aff467cfe76e48bb3306233a2863e89fb9195c12
+          ipa=DuoDesk-v0.0.3-build262.ipa
+          test "$(gh api "repos/$GH_REPO/git/tags/032b90b82e7c02664600d5bef6574744b027a11f" --jq .object.sha)" = "$rev"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = 032b90b82e7c02664600d5bef6574744b027a11f
+          gh api "repos/$GH_REPO/releases/481922680" | jq -e --arg tag "$tag" --arg rev "$rev" '.draft and .tag_name == $tag and .target_commitish == $rev and (.assets | length == 0)'
+          curl -fsSL --retry 2 "https://raw.githubusercontent.com/$GH_REPO/04ff5f6e5f887cd34a459ba24f384e913325c1c9/DuoDesk.ipa" -o "$ipa"
+          echo "d1944cdbd9e6ed2a5ff58bc3718d7ee296ddb0c884002c04671321565f4e49b4  $ipa" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release upload "$tag" "$ipa" SHA256SUMS.txt
